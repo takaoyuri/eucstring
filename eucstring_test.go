@@ -145,6 +145,9 @@ func TestEUCString_ScanUnsupportedType(t *testing.T) {
 	var got EUCString
 	err := got.Scan(123)
 	require.Error(t, err)
+	// 型の誤りは呼び出し側の不具合なので、値のエラーとは区別する
+	require.NotErrorIs(t, err, ErrInvalidUTF8)
+	require.NotErrorIs(t, err, ErrUnencodable)
 }
 
 func TestEUCString_ScanText(t *testing.T) {
@@ -219,5 +222,16 @@ func TestEUCString_ValueUnsupportedRune(t *testing.T) {
 	t.Parallel()
 
 	_, err := EUCString("😀").Value()
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrUnencodable)
+	require.NotErrorIs(t, err, ErrInvalidUTF8)
+	require.EqualError(t, err, "EUCString: failed to convert UTF-8 to EUC-JP: encoding: rune not supported by encoding.")
+}
+
+func TestEUCString_ValueInvalidUTF8(t *testing.T) {
+	t.Parallel()
+
+	_, err := EUCString(string([]byte{0xff})).Value()
+	require.ErrorIs(t, err, ErrInvalidUTF8)
+	require.NotErrorIs(t, err, ErrUnencodable)
+	require.EqualError(t, err, "EUCString: value is not valid UTF-8")
 }

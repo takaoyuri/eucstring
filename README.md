@@ -61,6 +61,23 @@ form.Note = eucstring.EUCString(replaced)
 対応表による変換だけが起きたかどうかは、戻り値の文字列と元の文字列を比較して判定します。
 `ReplaceUnsupported`は`SetMode`の設定に関係なく、EUC-JPを基準に置き換えます。
 
+## Errors
+
+値の内容によるエラーは、`errors.Is`で判定できます。
+
+| エラー | 返す場面 |
+| --- | --- |
+| `ErrUnencodable` | `Value`（EUC-JPモード）: EUC-JPに変換できない文字がある |
+| `ErrInvalidUTF8` | `Value`: 値が不正なUTF-8 / `Scan`・`ScanText`（UTF-8モード）: DBの値が不正なUTF-8 |
+
+`Scan`に未対応の型を渡したときのエラーは、どちらにも当たりません（呼び出し側の不具合のため）。
+
+```go
+if errors.Is(err, eucstring.ErrUnencodable) {
+	// 入力の誤りとして扱う
+}
+```
+
 ## Database encoding migration
 
 `EUCString`は既存環境との互換性のため、既定ではDB値をEUC-JPとして扱います。
