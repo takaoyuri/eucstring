@@ -3,12 +3,21 @@ package eucstring
 import (
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/text/encoding/japanese"
 	"golang.org/x/text/transform"
+)
+
+// errors.Is で判定するためのエラー。メッセージは既存の文言を保つため、"EUCString: " の接頭辞を付けて包んで返す。
+var (
+	// ErrInvalidUTF8 は値が不正なUTF-8であることを表す（UTF-8モードのScan/ScanText、Value）。
+	ErrInvalidUTF8 = errors.New("value is not valid UTF-8")
+	// ErrUnencodable は値にEUC-JPへ変換できない文字が含まれることを表す（Value）。
+	ErrUnencodable = errors.New("failed to convert UTF-8 to EUC-JP")
 )
 
 // EUCString はEUC-JPエンコードされたデータベースの文字列をUTF-8に変換する型
@@ -58,17 +67,18 @@ func (e *EUCString) ScanText(v pgtype.Text) error {
 
 // Value はdatabase/sql/driverのValuerインターフェースを実装
 func (e EUCString) Value() (driver.Value, error) {
+	// EUC-JPモードでも先に判定する（エンコーダは不正なUTF-8も「変換できない文字」として返すため）
+	if !utf8.ValidString(string(e)) {
+		return nil, fmt.Errorf("EUCString: %w", ErrInvalidUTF8)
+	}
 	if isUTF8Mode() {
-		if !utf8.ValidString(string(e)) {
-			return nil, fmt.Errorf("EUCString: value is not valid UTF-8")
-		}
 		return string(e), nil
 	}
 
 	// UTF-8からEUC-JPに変換して保存
 	eucData, err := utf8ToEUCJP(string(e))
 	if err != nil {
-		return nil, fmt.Errorf("EUCString: failed to convert UTF-8 to EUC-JP: %w", err)
+		return nil, fmt.Errorf("EUCString: %w: %w", ErrUnencodable, err)
 	}
 	return eucData, nil
 }
@@ -76,7 +86,7 @@ func (e EUCString) Value() (driver.Value, error) {
 func decode(data []byte) (string, error) {
 	if isUTF8Mode() {
 		if !utf8.Valid(data) {
-			return "", fmt.Errorf("value is not valid UTF-8")
+			return "", ErrInvalidUTF8
 		}
 		return string(data), nil
 	}

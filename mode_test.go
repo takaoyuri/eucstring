@@ -48,9 +48,12 @@ func TestEUCStringUTF8ModeScanAndValue(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "テスト😀", value)
 
-	require.Error(t, got.Scan([]byte{0xff}))
+	err = got.Scan([]byte{0xff})
+	require.ErrorIs(t, err, ErrInvalidUTF8)
+	require.EqualError(t, err, "EUCString: failed to decode database value: value is not valid UTF-8")
 	_, err = EUCString(string([]byte{0xff})).Value()
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrInvalidUTF8)
+	require.EqualError(t, err, "EUCString: value is not valid UTF-8")
 }
 
 func TestEUCStringUTF8ModeScanText(t *testing.T) {
@@ -62,7 +65,7 @@ func TestEUCStringUTF8ModeScanText(t *testing.T) {
 	require.NoError(t, got.ScanText(pgtype.Text{String: "テスト😀", Valid: true}))
 	require.Equal(t, EUCString("テスト😀"), got)
 
-	require.Error(t, got.ScanText(pgtype.Text{String: string([]byte{0xff}), Valid: true}))
+	require.ErrorIs(t, got.ScanText(pgtype.Text{String: string([]byte{0xff}), Valid: true}), ErrInvalidUTF8)
 	require.NoError(t, got.ScanText(pgtype.Text{Valid: false}))
 	require.Equal(t, EUCString(""), got)
 }
