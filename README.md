@@ -115,6 +115,10 @@ form.Note = eucstring.EUCString(replaced)
 
 `Scan`に未対応の型を渡したときのエラーは、どちらにも当たりません（呼び出し側の不具合のため）。
 
+EUC-JPモードの`Scan`・`ScanText`は、DBの値にEUC-JPとして不正なバイト列（`0xFF`、字の割り当てがない区点など）があってもエラーにせず、その部分を U+FFFD にして読みます。
+U+FFFD はEUC-JPに変換できないので、読んだ値をそのまま`Value`で書き戻すと`ErrUnencodable`になります（`UnencodableError`の`Rune`は U+FFFD）。
+書き戻すときは、`ReplaceUnsupported`で`?`に置き換えてください。
+
 ```go
 if errors.Is(err, eucstring.ErrUnencodable) {
 	// 入力の誤りとして扱う

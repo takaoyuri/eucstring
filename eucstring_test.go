@@ -235,3 +235,25 @@ func TestEUCString_ValueInvalidUTF8(t *testing.T) {
 	require.NotErrorIs(t, err, ErrUnencodable)
 	require.EqualError(t, err, "EUCString: value is not valid UTF-8")
 }
+
+// EUC-JPとして不正なバイト列は U+FFFD として読み、そのまま書き戻すと ErrUnencodable になる。
+func TestEUCString_ScanInvalidBytesThenValue(t *testing.T) {
+	t.Parallel()
+
+	for _, data := range [][]byte{{0xFF}, {'a', 0xA2, 0xAF, 'b'}, {0x8F, 0xA1, 0xA1}} {
+		var got EUCString
+		require.NoError(t, got.Scan(data))
+		require.Contains(t, string(got), "\uFFFD")
+
+		_, err := got.Value()
+		require.ErrorIs(t, err, ErrUnencodable)
+		var ue *UnencodableError
+		require.ErrorAs(t, err, &ue)
+		require.Equal(t, rune(0xFFFD), ue.Rune)
+
+		replaced, unsupported := ReplaceUnsupported(string(got))
+		require.Equal(t, []rune{0xFFFD}, unsupported)
+		_, err = EUCString(replaced).Value()
+		require.NoError(t, err)
+	}
+}
