@@ -5,8 +5,12 @@ Go package for handling EUC-JP database strings as UTF-8 strings.
 ## Installation
 
 ```sh
-go get github.com/takaoyuri/eucstring
+go get github.com/takaoyuri/eucstring@v0.3
 ```
+
+v0.3 系は、読み取りに WHATWG の EUC-JP の対応表を使う系列です。
+v0.4 系は対応表の違う別の系列で、`go get github.com/takaoyuri/eucstring@latest` は v0.4 系を選びます。
+v0.3 系を使うときは、上のように版を明示してください。
 
 ## Usage
 
@@ -25,9 +29,29 @@ type Book struct {
 - JSON marshal/unmarshal
 - EUC-JPに変換できない文字の置き換え（`ReplaceUnsupported`）
 
+## Writing characters that differ between JIS and WHATWG
+
+次の7字は、JIS X 0208 の対応表と WHATWG の対応表とで Unicode の値が違います。
+`EUCString`の`Value`は、どちらの値でも同じ EUC-JP のバイトで書きます。
+DB から読むと、右側の WHATWG の値になります。
+
+| JIS の値 | WHATWG の値（読み取りの結果） | EUC-JP |
+| --- | --- | --- |
+| 〜 U+301C WAVE DASH | ～ U+FF5E FULLWIDTH TILDE | `0xA1C1` |
+| − U+2212 MINUS SIGN | － U+FF0D FULLWIDTH HYPHEN-MINUS | `0xA1DD` |
+| ‖ U+2016 DOUBLE VERTICAL LINE | ∥ U+2225 PARALLEL TO | `0xA1C2` |
+| ¢ U+00A2 CENT SIGN | ￠ U+FFE0 FULLWIDTH CENT SIGN | `0xA1F1` |
+| £ U+00A3 POUND SIGN | ￡ U+FFE1 FULLWIDTH POUND SIGN | `0xA1F2` |
+| ¬ U+00AC NOT SIGN | ￢ U+FFE2 FULLWIDTH NOT SIGN | `0xA2CC` |
+| ‾ U+203E OVERLINE | ￣ U+FFE3 FULLWIDTH MACRON | `0xA1B1` |
+
+保存する値と検索の鍵のどちらにも`EUCString`を使えば、`a〜b`と`a～b`は同じバイトになり、同じ行に一致します。
+`Value`は Go の文字列を書き換えないので、保存した値と読み直した値を Go の中で比べるときは、
+比べる前に`ReplaceUnsupported`で WHATWG の値にそろえてください。
+
 ## Replacing unsupported characters
 
-`EUCString`の`Value`は、EUC-JPに変換できない文字（〜 U+301C、絵文字など）があるとエラーを返します。
+`EUCString`の`Value`は、上の7字を除き、EUC-JPに変換できない文字（絵文字など）があるとエラーを返します。
 自由入力欄など、置き換えて保存してよい値は、DBへ書き込む前に`ReplaceUnsupported`で置き換えてください。
 
 ```go
@@ -41,19 +65,16 @@ form.Note = eucstring.EUCString(replaced)
 `ReplaceUnsupported`は次の順で置き換えます。
 
 1. EUC-JPに変換できない文字のうち、対応する文字があるものを変換します。
+   上の7字（〜 U+301C → ～ U+FF5E など）に加えて、次の3字を変換します。
 
    | 変換前 | 変換後 |
    | --- | --- |
-   | 〜 U+301C WAVE DASH | ～ U+FF5E FULLWIDTH TILDE |
-   | − U+2212 MINUS SIGN | － U+FF0D FULLWIDTH HYPHEN-MINUS |
    | — U+2014 EM DASH | ― U+2015 HORIZONTAL BAR |
-   | ‖ U+2016 DOUBLE VERTICAL LINE | ∥ U+2225 PARALLEL TO |
-   | ¢ U+00A2 CENT SIGN | ￠ U+FFE0 FULLWIDTH CENT SIGN |
-   | £ U+00A3 POUND SIGN | ￡ U+FFE1 FULLWIDTH POUND SIGN |
-   | ¬ U+00AC NOT SIGN | ￢ U+FFE2 FULLWIDTH NOT SIGN |
    | ¥ U+00A5 YEN SIGN | ￥ U+FFE5 FULLWIDTH YEN SIGN |
-   | ‾ U+203E OVERLINE | ￣ U+FFE3 FULLWIDTH MACRON |
    | U+00A0 NO-BREAK SPACE | 半角スペース U+0020 SPACE |
+
+   この3字は元の字とは別の字になるため、`Value`では変換せずにエラーを返します。
+   PHP の`mb_convert_encoding`（`'EUC-JP'`）では、この3字は変換できずに`?`になります。
 
 2. それでもEUC-JPに変換できない文字と不正なUTF-8のバイトを`?`に置き換えます。
 
@@ -67,7 +88,7 @@ form.Note = eucstring.EUCString(replaced)
 
 | エラー | 返す場面 |
 | --- | --- |
-| `ErrUnencodable` | `Value`（EUC-JPモード）: EUC-JPに変換できない文字がある |
+| `ErrUnencodable` | `Value`（EUC-JPモード）: EUC-JPに変換できない文字がある（上の7字は変換できる） |
 | `ErrInvalidUTF8` | `Value`: 値が不正なUTF-8 / `Scan`・`ScanText`（UTF-8モード）: DBの値が不正なUTF-8 |
 
 `Scan`に未対応の型を渡したときのエラーは、どちらにも当たりません（呼び出し側の不具合のため）。
