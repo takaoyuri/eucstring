@@ -99,6 +99,17 @@ if errors.Is(err, eucstring.ErrUnencodable) {
 }
 ```
 
+`ErrUnencodable`のエラーからは、変換できない最初の文字と、その位置（値の先頭からのバイト数）を`errors.As`で取り出せます。
+
+```go
+var ue *eucstring.UnencodableError
+if errors.As(err, &ue) {
+	fmt.Printf("%q at byte %d\n", ue.Rune, ue.Offset) // '①' at byte 12
+}
+```
+
+エラーのメッセージにも文字と位置が入ります（例: `EUCString: failed to convert UTF-8 to EUC-JP: U+2460 '①' at byte 12 cannot be encoded in EUC-JP`）。
+
 ## Database encoding migration
 
 `EUCString`は既存環境との互換性のため、既定ではDB値をEUC-JPとして扱います。

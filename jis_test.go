@@ -130,10 +130,26 @@ func TestEUCString_ValueStillUnencodable(t *testing.T) {
 	t.Parallel()
 
 	// 7字以外の変換できない文字は、ReplaceUnsupported の対応表にあってもエラーになる
-	for _, s := range []string{"😀", "\u2014", "\u00A5", "\u00A0", "〜😀", "−\u2014"} {
-		_, err := EUCString(s).Value()
-		require.ErrorIsf(t, err, ErrUnencodable, "%q", s)
-		require.EqualError(t, err, "EUCString: failed to convert UTF-8 to EUC-JP: encoding: rune not supported by encoding.")
+	// 7字は寄せて書けるので、エラーの字と位置は7字の後ろの字を指す
+	tests := []struct {
+		input  string
+		rune   rune
+		offset int
+	}{
+		{"😀", '😀', 0},
+		{"\u2014", 0x2014, 0},
+		{"\u00A5", 0x00A5, 0},
+		{"\u00A0", 0x00A0, 0},
+		{"〜😀", '😀', 3},
+		{"−\u2014", 0x2014, 3},
+		{"¢\u00A5", 0x00A5, 2},
+	}
+	for _, tt := range tests {
+		_, err := EUCString(tt.input).Value()
+		require.ErrorIsf(t, err, ErrUnencodable, "%q", tt.input)
+		var ue *UnencodableError
+		require.ErrorAsf(t, err, &ue, "%q", tt.input)
+		require.Equalf(t, UnencodableError{Rune: tt.rune, Offset: tt.offset}, *ue, "%q", tt.input)
 	}
 }
 

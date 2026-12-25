@@ -70,7 +70,7 @@ func (e *EUCString) ScanText(v pgtype.Text) error {
 //
 // EUC-JPモードでは、〜 U+301C、− U+2212、‖ U+2016、¢ U+00A2、£ U+00A3、¬ U+00AC、‾ U+203E の7字を、
 // 同じEUC-JPの字（～ U+FF5E、－ U+FF0D、∥ U+2225、￠ U+FFE0、￡ U+FFE1、￢ U+FFE2、￣ U+FFE3）と同じバイトで書きます。
-// それ以外にEUC-JPに変換できない文字があると、ErrUnencodable を包んだエラーを返します。
+// それ以外にEUC-JPに変換できない文字があると、ErrUnencodable と、最初の文字と位置を表す *UnencodableError を包んだエラーを返します。
 func (e EUCString) Value() (driver.Value, error) {
 	// EUC-JPモードでも先に判定する（エンコーダは不正なUTF-8も「変換できない文字」として返すため）
 	if !utf8.ValidString(string(e)) {
@@ -83,6 +83,9 @@ func (e EUCString) Value() (driver.Value, error) {
 	// UTF-8からEUC-JPに変換して保存
 	eucData, err := encodeEUCJP(string(e))
 	if err != nil {
+		if ue := firstUnencodable(string(e)); ue != nil {
+			err = ue
+		}
 		return nil, fmt.Errorf("EUCString: %w: %w", ErrUnencodable, err)
 	}
 	return eucData, nil

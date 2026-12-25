@@ -224,7 +224,7 @@ func TestEUCString_ValueUnsupportedRune(t *testing.T) {
 	_, err := EUCString("😀").Value()
 	require.ErrorIs(t, err, ErrUnencodable)
 	require.NotErrorIs(t, err, ErrInvalidUTF8)
-	require.EqualError(t, err, "EUCString: failed to convert UTF-8 to EUC-JP: encoding: rune not supported by encoding.")
+	require.EqualError(t, err, "EUCString: failed to convert UTF-8 to EUC-JP: U+1F600 '😀' at byte 0 cannot be encoded in EUC-JP")
 }
 
 func TestEUCString_ValueInvalidUTF8(t *testing.T) {
