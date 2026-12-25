@@ -174,7 +174,32 @@ nix develop -c go test -race ./...
 ```
 
 `nix develop`だけを実行すると、これらのツールが使えるシェルに入ります。
-PostgreSQL は、実際のDBで読み書きを手で確かめるときに使います。テストはDBを使いません。
+
+### PostgreSQL の統合テスト
+
+`integration/`には、実際の PostgreSQL に読み書きして確かめるテストがあります。
+pgx への依存をライブラリに足さないよう、別のモジュールにしています。上の`go test ./...`には含まれません。
+
+次のスクリプトは、一時ディレクトリに PostgreSQL を起動し、EUC_JP のデータベースを作って統合テストを実行します。
+サーバーは一時ディレクトリの Unix ソケットだけで待ち受け、終わると止めて一時ディレクトリを消します。
+引数は`go test`にそのまま渡します。
+
+```sh
+nix develop -c scripts/integration-test.sh
+nix develop -c scripts/integration-test.sh -race -v
+```
+
+テストは、client_encoding を EUC_JP にして、text と bytea の列それぞれで、pgx のネイティブの接続と`database/sql`の両方を確かめます。
+確かめる内容は、7字と WHATWG の側の字の保存バイト・読み取り・`WHERE`での一致、書けない字の`UnencodableError`、普通の日本語の往復です。
+
+用意済みのサーバーで実行するときは、エンコーディングが EUC_JP のデータベースへの接続文字列を`EUCSTRING_PG_DSN`に入れます。
+テストは接続ごとの一時テーブルだけを使います。`EUCSTRING_PG_DSN`がないときは、テストを飛ばします。
+
+```sh
+createdb -E EUC_JP -l C -T template0 eucstring_test
+cd integration
+EUCSTRING_PG_DSN='host=localhost dbname=eucstring_test sslmode=disable' go test -count=1 ./...
+```
 
 ## License
 
