@@ -22,6 +22,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type source struct {
@@ -97,7 +98,8 @@ func read(s source, path string) []byte {
 }
 
 func download(url string) ([]byte, error) {
-	resp, err := http.Get(url)
+	client := &http.Client{Timeout: time.Minute}
+	resp, err := client.Get(url)
 	if err != nil {
 		return nil, err
 	}

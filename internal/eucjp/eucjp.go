@@ -108,8 +108,9 @@ var encodeOnly = map[rune]uint32{
 }
 
 // encodeTable は Unicode から EUC-JP のバイト列（2 バイトか 3 バイトを 1 つの数にしたもの）への表です。
-// デコードの表から逆引きで作ります。同じ文字が JIS X 0208 と JIS X 0212 の両方にあれば
-// JIS X 0208 を使います（該当するのは 0x8FA2B7 の U+007E だけで、これは ASCII で出力します）。
+// デコードの表から逆引きで作ります。JIS X 0208 と JIS X 0212 の表に同じ文字はありません。
+// 表には JIS X 0212 の 0x8FA2B7 から U+007E が入りますが、Transform は ASCII の文字を
+// 表を引く前に 1 バイトで出力するので、この値は使われません。
 var encodeTable = sync.OnceValue(func() map[rune]uint32 {
 	m := make(map[rune]uint32, 13000)
 	for i, u := range jis0208Decode {
