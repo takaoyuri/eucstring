@@ -112,10 +112,10 @@ func TestReplaceUnsupported_ValueSucceeds(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestEUCJPSubstitutes(t *testing.T) {
+func TestSubstituteTables(t *testing.T) {
 	t.Parallel()
 
-	for _, table := range []map[rune]rune{jisX0208Substitutes, extraSubstitutes} {
+	for _, table := range []map[rune]rune{jisSubstitutes, extraSubstitutes} {
 		for from, to := range table {
 			_, err := utf8ToEUCJP(string(from))
 			require.Errorf(t, err, "U+%04X はEUC-JPに変換できるため対応表は不要", from)
@@ -124,7 +124,7 @@ func TestEUCJPSubstitutes(t *testing.T) {
 			require.NoErrorf(t, err, "U+%04X の変換先 U+%04X はEUC-JPに変換できる必要がある", from, to)
 		}
 	}
-	for from := range jisX0208Substitutes {
+	for from := range jisSubstitutes {
 		_, ok := extraSubstitutes[from]
 		require.Falsef(t, ok, "U+%04X が2つの対応表にある", from)
 	}

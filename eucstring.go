@@ -136,7 +136,7 @@ func eucJPToUTF8(data []byte) (string, error) {
 }
 
 // encodeEUCJP は Value で使う変換です。
-// x/text で変換できないときは、jisX0208Substitutes の7字（〜 U+301C など）をWHATWG側の値に寄せてから変換し直します。
+// x/text で変換できないときは、jisSubstitutes の7字（〜 U+301C など）をWHATWG側の値に寄せてから変換し直します。
 // 7字は x/text で必ず変換できない文字なので、変換できる文字列の結果は utf8ToEUCJP と同じです。
 // 寄せても変換できない文字が残れば、utf8ToEUCJP と同じエラーを返します。
 func encodeEUCJP(str string) ([]byte, error) {
@@ -144,19 +144,19 @@ func encodeEUCJP(str string) ([]byte, error) {
 	if err == nil {
 		return eucData, nil
 	}
-	if !strings.ContainsFunc(str, isJISX0208Substitute) {
+	if !strings.ContainsFunc(str, isJISSubstitute) {
 		return nil, err
 	}
 	return utf8ToEUCJP(strings.Map(func(r rune) rune {
-		if s, ok := jisX0208Substitutes[r]; ok {
+		if s, ok := jisSubstitutes[r]; ok {
 			return s
 		}
 		return r
 	}, str))
 }
 
-func isJISX0208Substitute(r rune) bool {
-	_, ok := jisX0208Substitutes[r]
+func isJISSubstitute(r rune) bool {
+	_, ok := jisSubstitutes[r]
 	return ok
 }
 
