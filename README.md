@@ -23,7 +23,6 @@ type Book struct {
 - `database/sql.Scanner`
 - `database/sql/driver.Valuer`
 - JSON marshal/unmarshal
-- EUC-JPに変換できない文字の置き換え（`ReplaceUnsupported`）
 
 ## EUC-JPの変換
 
@@ -66,11 +65,13 @@ type Book struct {
 
 対応表にない文字は書けません。`Value`は`ErrUnencodable`を返します。
 NEC特殊文字とIBM拡張文字（① Ⅰ ㈱ 髙 﨑など）、¥ U+00A5、— U+2014、NO-BREAK SPACE、絵文字などが該当します。
-書けない文字のうち一部は、`ReplaceUnsupported`で書ける文字に置き換えられます。
+書けない文字を別の文字に置き換える機能はありません。置き換えが必要なら、`Value`を呼ぶ前に呼び出し側で置き換えてください。
 
-### golang.org/x/text/encoding/japanese からの変更点（破壊的変更）
+### v0.3.0 からの変更点（破壊的変更）
 
-以前の版は`golang.org/x/text/encoding/japanese`の`EUCJP`（WHATWG Encoding Standardの対応表）で変換していました。次の点で結果が変わります。
+#### 変換の対応
+
+v0.3.0までは`golang.org/x/text/encoding/japanese`の`EUCJP`（WHATWG Encoding Standardの対応表）で変換していました。次の点で結果が変わります。
 
 | 項目 | 以前 | 現在 |
 | --- | --- | --- |
@@ -83,41 +84,18 @@ NEC特殊文字とIBM拡張文字（① Ⅰ ㈱ 髙 﨑など）、¥ U+00A5、�
 | JIS X 0212にもある漢字（279文字）と№の書き込み | 89〜92区、13区に書く | `0x8F`の3バイトで書く |
 | `ErrUnencodable`のエラーメッセージ | `encoding: rune not supported by encoding.` | `U+2460 cannot be encoded in EUC-JP`（文字を含む） |
 
-## Replacing unsupported characters
+#### `ReplaceUnsupported`の削除
 
-`EUCString`の`Value`は、EUC-JPに変換できない文字（①、髙、¥ U+00A5、絵文字など）があるとエラーを返します。
-自由入力欄など、置き換えて保存してよい値は、DBへ書き込む前に`ReplaceUnsupported`で置き換えてください。
+`ReplaceUnsupported`を削除しました。書けない文字を置き換える機能はなくなり、`Value`が`ErrUnencodable`を返します。
+`ReplaceUnsupported`を通してから`Value`を呼んでいたコードは、次のように変わります。
 
-```go
-replaced, unsupported := eucstring.ReplaceUnsupported(input)
-if len(unsupported) > 0 {
-	log.Printf("EUC-JPに変換できない文字を?に置き換えました: %q", unsupported)
-}
-form.Note = eucstring.EUCString(replaced)
-```
+| 文字 | v0.3.0（`ReplaceUnsupported`を通した場合） | 現在（`Value`） |
+| --- | --- | --- |
+| — U+2014、¥ U+00A5、NO-BREAK SPACE | ― U+2015、￥ U+FFE5、半角スペースに置き換えて書く | `ErrUnencodable` |
+| 〜 U+301C、− U+2212、‖ U+2016、¢ £ ¬、‾ U+203E | ～ － ∥ ￠ ￡ ￢ ￣に置き換えて書く | そのまま書ける。書くバイト列はv0.3.0と同じ |
+| 書けないそのほかの文字（① Ⅰ ㈱ 髙 﨑、絵文字など）と不正なUTF-8 | `?`に置き換えて書く | `ErrUnencodable`（不正なUTF-8は`ErrInvalidUTF8`） |
 
-`ReplaceUnsupported`は次の順で置き換えます。
-
-1. EUC-JPに変換できない文字のうち、1文字で意味の同じ文字があるものを変換します。
-
-   | 変換前 | 変換後 |
-   | --- | --- |
-   | — U+2014 EM DASH | ― U+2015 HORIZONTAL BAR |
-   | ¥ U+00A5 YEN SIGN | ￥ U+FFE5 FULLWIDTH YEN SIGN |
-   | U+00A0 NO-BREAK SPACE | 半角スペース U+0020 SPACE |
-   | ￤ U+FFE4 FULLWIDTH BROKEN BAR | ¦ U+00A6 BROKEN BAR |
-   | 〝 U+301D REVERSED DOUBLE PRIME QUOTATION MARK | “ U+201C LEFT DOUBLE QUOTATION MARK |
-   | 〟 U+301F LOW DOUBLE PRIME QUOTATION MARK | ” U+201D RIGHT DOUBLE QUOTATION MARK |
-   | ＂ U+FF02 FULLWIDTH QUOTATION MARK | " U+0022 QUOTATION MARK |
-   | ＇ U+FF07 FULLWIDTH APOSTROPHE | ' U+0027 APOSTROPHE |
-
-   〜 U+301C、− U+2212、‾ U+203E などはそのままEUC-JPに変換できるので、置き換えません。
-
-2. それでもEUC-JPに変換できない文字（①、髙、絵文字など）と不正なUTF-8のバイトを`?`に置き換えます。
-
-2つ目の戻り値は`?`に置き換えた文字です（出現順、重複なし）。置き換えがなければ`nil`です。
-対応表による変換だけが起きたかどうかは、戻り値の文字列と元の文字列を比較して判定します。
-`ReplaceUnsupported`は`SetMode`の設定に関係なく、EUC-JPを基準に置き換えます。
+置き換えてから保存したい場合は、呼び出し側で置き換えてから`Value`を呼んでください。
 
 ## Errors
 
