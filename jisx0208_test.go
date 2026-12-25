@@ -9,17 +9,19 @@ import (
 
 // jisX0208Glyphs は、JIS X 0208 の対応表と x/text（WHATWG）の対応表とで Unicode の値が違う7字です。
 // bytes は、この字を書くEUC-JPのバイトです（PHP 8.5.14 の mb_convert_encoding($s, 'EUC-JP', 'UTF-8') の結果と同じ）。
+// whatwg は、bytes を Scan したときの字です。
+// 行末のコメントは、bytes を PHP 8.5.14 の mb_convert_encoding($b, 'UTF-8', 'EUC-JP') で読んだときの字です。
 var jisX0208Glyphs = []struct {
 	jis, whatwg rune
 	bytes       []byte
 }{
-	{0x301C, 0xFF5E, []byte{0xA1, 0xC1}}, // 〜 ～
-	{0x2212, 0xFF0D, []byte{0xA1, 0xDD}}, // − －
-	{0x2016, 0x2225, []byte{0xA1, 0xC2}}, // ‖ ∥
-	{0x00A2, 0xFFE0, []byte{0xA1, 0xF1}}, // ¢ ￠
-	{0x00A3, 0xFFE1, []byte{0xA1, 0xF2}}, // £ ￡
-	{0x00AC, 0xFFE2, []byte{0xA2, 0xCC}}, // ¬ ￢
-	{0x203E, 0xFFE3, []byte{0xA1, 0xB1}}, // ‾ ￣
+	{0x301C, 0xFF5E, []byte{0xA1, 0xC1}}, // 〜 → ～（PHP: 〜 U+301C）
+	{0x2212, 0xFF0D, []byte{0xA1, 0xDD}}, // − → －（PHP: − U+2212）
+	{0x2016, 0x2225, []byte{0xA1, 0xC2}}, // ‖ → ∥（PHP: ‖ U+2016）
+	{0x00A2, 0xFFE0, []byte{0xA1, 0xF1}}, // ¢ → ￠（PHP: ¢ U+00A2）
+	{0x00A3, 0xFFE1, []byte{0xA1, 0xF2}}, // £ → ￡（PHP: £ U+00A3）
+	{0x00AC, 0xFFE2, []byte{0xA2, 0xCC}}, // ¬ → ￢（PHP: ¬ U+00AC）
+	{0x203E, 0xFFE3, []byte{0xA1, 0xB1}}, // ‾ → ￣（PHP: ￣ U+FFE3）
 }
 
 func TestJISX0208GlyphsMatchTable(t *testing.T) {
@@ -63,6 +65,35 @@ func TestEUCString_ValueJISX0208Glyphs(t *testing.T) {
 			got, err = scanned.Value()
 			require.NoError(t, err)
 			require.Equal(t, g.bytes, got)
+		})
+	}
+}
+
+// JIS側の値を書いて読み直すと、入力とは違うWHATWG側の値になる（Scan と ScanText のどちらでも）。
+func TestEUCString_RoundTripJISX0208GlyphsReadsWHATWG(t *testing.T) {
+	t.Parallel()
+
+	for _, g := range jisX0208Glyphs {
+		t.Run(string(g.jis), func(t *testing.T) {
+			t.Parallel()
+
+			input := EUCString("a" + string(g.jis) + "b")
+			written, err := input.Value()
+			require.NoError(t, err)
+
+			want := EUCString("a" + string(g.whatwg) + "b")
+			var scanned EUCString
+			require.NoError(t, scanned.Scan(written))
+			require.Equal(t, want, scanned)
+			require.NotEqual(t, input, scanned)
+
+			var scannedText EUCString
+			require.NoError(t, scannedText.ScanText(pgtype.Text{String: string(written.([]byte)), Valid: true}))
+			require.Equal(t, want, scannedText)
+
+			// 比べる前に ReplaceUnsupported を通すと、入力と読み直した値が一致する
+			replaced, _ := ReplaceUnsupported(string(input))
+			require.Equal(t, string(scanned), replaced)
 		})
 	}
 }
