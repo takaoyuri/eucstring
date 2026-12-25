@@ -16,6 +16,7 @@ var (
 	// ErrInvalidUTF8 は値が不正なUTF-8であることを表す（UTF-8モードのScan/ScanText、Value）。
 	ErrInvalidUTF8 = errors.New("value is not valid UTF-8")
 	// ErrUnencodable は値にEUC-JPへ変換できない文字が含まれることを表す（Value）。
+	// 最初の文字とその位置は、errors.As で *UnencodableError として取り出せる。
 	ErrUnencodable = errors.New("failed to convert UTF-8 to EUC-JP")
 )
 
@@ -79,6 +80,9 @@ func (e EUCString) Value() (driver.Value, error) {
 		// （エンコーダは不正なUTF-8も「変換できない文字」として返すため、ここで見分ける）。
 		if !utf8.ValidString(string(e)) {
 			return nil, fmt.Errorf("EUCString: %w", ErrInvalidUTF8)
+		}
+		if ue, ok := errors.AsType[*eucjp.UnencodableError](err); ok {
+			err = &UnencodableError{Rune: ue.Rune, Offset: ue.Offset}
 		}
 		return nil, fmt.Errorf("EUCString: %w: %w", ErrUnencodable, err)
 	}

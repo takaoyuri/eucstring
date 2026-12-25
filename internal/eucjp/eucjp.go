@@ -21,8 +21,10 @@ const replacement = '?'
 
 // UnencodableError は EUC-JP に変換できない文字があることを表します。
 // 不正な UTF-8 のバイトは Rune が utf8.RuneError になります。
+// Offset は、その文字が始まる位置の、入力の先頭からのバイト数です。
 type UnencodableError struct {
-	Rune rune
+	Rune   rune
+	Offset int
 }
 
 func (e *UnencodableError) Error() string {
@@ -156,12 +158,12 @@ func Encode(s string) ([]byte, error) {
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
 		if r == utf8.RuneError && size == 1 {
-			return nil, &UnencodableError{Rune: utf8.RuneError}
+			return nil, &UnencodableError{Rune: utf8.RuneError, Offset: i}
 		}
 		v := lookup(r)
 		switch {
 		case v == 0:
-			return nil, &UnencodableError{Rune: r}
+			return nil, &UnencodableError{Rune: r, Offset: i}
 		case v&0x80 == 0:
 			dst = append(dst, 0x8F, byte(v>>8), byte(v)|0x80)
 		default:
@@ -170,6 +172,14 @@ func Encode(s string) ([]byte, error) {
 		i += size
 	}
 	return dst, nil
+}
+
+// Encodable は、Unicode のスカラー値 r を EUC-JP に変換できるかを、Encode と同じ表で返します。
+func Encodable(r rune) bool {
+	if r < utf8.RuneSelf {
+		return r >= 0
+	}
+	return lookup(r) != 0
 }
 
 // lookup は Unicode の文字 r（U+0080 以上）に対応する EUC-JP の値を表から引きます。
