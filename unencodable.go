@@ -2,12 +2,12 @@ package eucstring
 
 import (
 	"fmt"
-	"unicode/utf8"
 
-	"github.com/takaoyuri/eucstring/internal/eucjp"
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/japanese"
 )
 
-// UnencodableError は、EUC-JP に変換できない文字のうち最初のものを表します（Value、EUC-JPモード）。
+// UnencodableError は、EUC-JPに変換できない文字のうち最初のものを表します（Value、EUC-JPモード）。
 // Value が返すエラーから errors.As で取り出せます。そのエラーは errors.Is(err, ErrUnencodable) も満たします。
 type UnencodableError struct {
 	// Rune は変換できない最初の文字です。
@@ -16,29 +16,58 @@ type UnencodableError struct {
 	Offset int
 }
 
+// Error は文字と位置を含むメッセージを返します。例: U+2460 '①' at byte 12 cannot be encoded in EUC-JP
 func (e *UnencodableError) Error() string {
-	return fmt.Sprintf("U+%04X cannot be encoded in EUC-JP", e.Rune)
+	return fmt.Sprintf("%U %q at byte %d cannot be encoded in EUC-JP", e.Rune, e.Rune, e.Offset)
 }
 
-// Unencodable は、s のうち EUC-JP に変換できない文字を、重複を除いて出現順に返します。
-// すべて変換できるときは nil を返します。判定は Value（EUC-JPモード）と同じ表で、SetMode の設定には関係しません。
-//
-// 不正な UTF-8 のバイトは文字ではないので、結果に含めず読み飛ばします
-// （Value はこれを ErrInvalidUTF8 にします。調べるには utf8.ValidString を使ってください）。
-// 正しく符号化された U+FFFD は変換できない文字として含めます。
-func Unencodable(s string) []rune {
-	var found []rune
-	// seen は found に入れた文字の集合。変換できない文字が見つかったときだけ作る。
-	var seen map[rune]struct{}
-	for i := 0; i < len(s); {
-		if s[i] < utf8.RuneSelf {
-			i++
-			continue
+// runeEncoder は1文字ずつ、Value でEUC-JPに変換できるかを判定します。
+// x/text のEUC-JPの変換は文字ごとに独立しているため、文字列全体の変換の成否は、各文字の判定の積と一致します。
+type runeEncoder struct {
+	enc *encoding.Encoder
+}
+
+func newRuneEncoder() runeEncoder {
+	return runeEncoder{enc: japanese.EUCJP.NewEncoder()}
+}
+
+// encodable は r を Value で書けるかを返します。jisSubstitutes の7字は寄せて書けるので true です。
+func (e runeEncoder) encodable(r rune) bool {
+	if _, ok := jisSubstitutes[r]; ok {
+		return true
+	}
+	_, err := e.enc.String(string(r))
+	return err == nil
+}
+
+// firstUnencodable は s のうち Value で書けない最初の文字を返します。すべて書けるときは nil を返します。
+// s は正しいUTF-8であることを前提にします。
+func firstUnencodable(s string) *UnencodableError {
+	e := newRuneEncoder()
+	for i, r := range s {
+		if !e.encodable(r) {
+			return &UnencodableError{Rune: r, Offset: i}
 		}
-		r, size := utf8.DecodeRuneInString(s[i:])
-		i += size
-		if size == 1 || eucjp.Encodable(r) {
-			// size == 1 は不正な UTF-8 のバイト（r は utf8.RuneError）。
+	}
+	return nil
+}
+
+// Unencodable は、s のうち Value（EUC-JPモード）でEUC-JPに変換できない文字を、重複を除いて出現順に返します。
+// すべて変換できるときは nil を返します。〜 U+301C などの7字は Value で書けるので含めません。
+//
+// 不正なUTF-8のバイトは utf8.RuneError（U+FFFD）として含めます。正しく符号化された U+FFFD も変換できない文字です。
+// このため、EUC-JPモードでは「Unencodable が nil」と「Value が成功する」は一致します。
+// 判定は SetMode の設定に関係なく、EUC-JPを基準にします。
+func Unencodable(s string) []rune {
+	if _, err := encodeEUCJP(s); err == nil {
+		return nil
+	}
+	e := newRuneEncoder()
+	var unencodable []rune
+	// seen は重複の判定に使います。変換できない文字が見つかるまで作りません。
+	var seen map[rune]struct{}
+	for _, r := range s {
+		if e.encodable(r) {
 			continue
 		}
 		if _, ok := seen[r]; ok {
@@ -48,7 +77,7 @@ func Unencodable(s string) []rune {
 			seen = make(map[rune]struct{})
 		}
 		seen[r] = struct{}{}
-		found = append(found, r)
+		unencodable = append(unencodable, r)
 	}
-	return found
+	return unencodable
 }

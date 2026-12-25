@@ -76,3 +76,13 @@ func resetModeStateForTest() {
 	modeConfigured = false
 	modeMu.Unlock()
 }
+
+func TestEUCStringUTF8ModeValueKeepsJISGlyphs(t *testing.T) {
+	resetModeStateForTest()
+	t.Cleanup(resetModeStateForTest)
+	require.NoError(t, SetMode(ModeUTF8))
+
+	value, err := EUCString("10時〜12時").Value()
+	require.NoError(t, err)
+	require.Equal(t, "10時〜12時", value)
+}
