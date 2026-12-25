@@ -1,28 +1,17 @@
 {
   description = "eucstring の開発環境";
 
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
-    # nixos-26.11 は x86_64-darwin に対応しないので、x86_64-darwin だけ 26.05 を使う。
-    nixpkgs-x86_64-darwin.url = "github:NixOS/nixpkgs/nixos-26.05";
-  };
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
   outputs =
-    { nixpkgs, nixpkgs-x86_64-darwin, ... }:
+    { nixpkgs, ... }:
     let
       systems = [
         "x86_64-linux"
         "aarch64-linux"
-        "x86_64-darwin"
         "aarch64-darwin"
       ];
-      pkgsFor =
-        system:
-        if system == "x86_64-darwin" then
-          nixpkgs-x86_64-darwin.legacyPackages.${system}
-        else
-          nixpkgs.legacyPackages.${system};
-      forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (pkgsFor system));
+      forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
     in
     {
       devShells = forAllSystems (pkgs: {
