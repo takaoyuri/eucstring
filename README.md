@@ -9,12 +9,6 @@ go get github.com/takaoyuri/eucstring@latest
 ```
 
 読み書きには WHATWG の EUC-JP の対応表（`golang.org/x/text/encoding/japanese`）を使います。
-v0.4 系は対応表の違う別の仕様でした。v0.5 系は v0.3 系の振る舞いに戻しています。
-
-v0.4.2 で書いた値を v0.5 系で扱うときは、次の点に注意してください。
-JIS X 0212 にもある漢字（279字）と № は、v0.4.2 では`0x8F`で始まる3バイトで書きましたが、v0.5 系では89〜92区・13区の2バイトで書きます。
-読むと同じ字になりますが、同じ字を検索の鍵にして`Value`で書いたバイトは、v0.4.2 が書いたバイトと一致しません。
-v0.4.2 で書いた値をこれらの字で検索する（`WHERE col = $1`など）ときは、一致しないことがあります。
 
 ## Usage
 
@@ -115,10 +109,6 @@ form.Note = eucstring.EUCString(replaced)
 
 `Scan`に未対応の型を渡したときのエラーは、どちらにも当たりません（呼び出し側の不具合のため）。
 
-EUC-JPモードの`Scan`・`ScanText`は、DBの値にEUC-JPとして不正なバイト列（`0xFF`、字の割り当てがない区点など）があってもエラーにせず、その部分を U+FFFD にして読みます。
-U+FFFD はEUC-JPに変換できないので、読んだ値をそのまま`Value`で書き戻すと`ErrUnencodable`になります（`UnencodableError`の`Rune`は U+FFFD）。
-書き戻すときは、`ReplaceUnsupported`で`?`に置き換えてください。
-
 ```go
 if errors.Is(err, eucstring.ErrUnencodable) {
 	// 入力の誤りとして扱う
@@ -135,6 +125,10 @@ if errors.As(err, &ue) {
 ```
 
 エラーのメッセージにも文字と位置が入ります（例: `EUCString: failed to convert UTF-8 to EUC-JP: U+2460 '①' at byte 12 cannot be encoded in EUC-JP`）。
+
+EUC-JPモードの`Scan`・`ScanText`は、DBの値にEUC-JPとして不正なバイト列（`0xFF`、字の割り当てがない区点など）があってもエラーにせず、その部分を U+FFFD にして読みます。
+U+FFFD はEUC-JPに変換できないので、読んだ値をそのまま`Value`で書き戻すと`ErrUnencodable`になります（`UnencodableError`の`Rune`は U+FFFD）。
+書き戻すときは、`ReplaceUnsupported`で`?`に置き換えてください。
 
 ## Database encoding migration
 

@@ -10,20 +10,19 @@ import (
 // jisGlyphs は、Value が x/text（WHATWG）の値に寄せて書く7字です。
 // 〜 − ‖ ¢ £ ¬ は、JIS X 0208 の対応表（JIS0208.TXT）とWHATWGの対応表とで、同じバイトの Unicode の値が違う字です。
 // ‾ は JIS X 0201 の OVERLINE（0x7E）で、全角の ￣ と同じバイトで書きます。
-// bytes は、この字を書くEUC-JPのバイトです（PHP 8.5.14 の mb_convert_encoding($s, 'EUC-JP', 'UTF-8') の結果と同じ）。
+// bytes は、whatwg の字を WHATWG の対応表で書いたEUC-JPのバイトで、jis の字もこのバイトで書きます。
 // whatwg は、bytes を Scan したときの字です。
-// 行末のコメントは、bytes を PHP 8.5.14 の mb_convert_encoding($b, 'UTF-8', 'EUC-JP') で読んだときの字です。
 var jisGlyphs = []struct {
 	jis, whatwg rune
 	bytes       []byte
 }{
-	{0x301C, 0xFF5E, []byte{0xA1, 0xC1}}, // 〜 → ～（PHP: 〜 U+301C）
-	{0x2212, 0xFF0D, []byte{0xA1, 0xDD}}, // − → －（PHP: − U+2212）
-	{0x2016, 0x2225, []byte{0xA1, 0xC2}}, // ‖ → ∥（PHP: ‖ U+2016）
-	{0x00A2, 0xFFE0, []byte{0xA1, 0xF1}}, // ¢ → ￠（PHP: ¢ U+00A2）
-	{0x00A3, 0xFFE1, []byte{0xA1, 0xF2}}, // £ → ￡（PHP: £ U+00A3）
-	{0x00AC, 0xFFE2, []byte{0xA2, 0xCC}}, // ¬ → ￢（PHP: ¬ U+00AC）
-	{0x203E, 0xFFE3, []byte{0xA1, 0xB1}}, // ‾ → ￣（PHP: ￣ U+FFE3）
+	{0x301C, 0xFF5E, []byte{0xA1, 0xC1}}, // 〜 → ～
+	{0x2212, 0xFF0D, []byte{0xA1, 0xDD}}, // − → －
+	{0x2016, 0x2225, []byte{0xA1, 0xC2}}, // ‖ → ∥
+	{0x00A2, 0xFFE0, []byte{0xA1, 0xF1}}, // ¢ → ￠
+	{0x00A3, 0xFFE1, []byte{0xA1, 0xF2}}, // £ → ￡
+	{0x00AC, 0xFFE2, []byte{0xA2, 0xCC}}, // ¬ → ￢
+	{0x203E, 0xFFE3, []byte{0xA1, 0xB1}}, // ‾ → ￣
 }
 
 func TestJISGlyphsMatchTable(t *testing.T) {
