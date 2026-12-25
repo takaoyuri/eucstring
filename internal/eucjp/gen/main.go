@@ -70,6 +70,8 @@ package eucjp
 	writeTable(&b, "jis0208Decode", "jis0208Decode は JIS X 0208 の区点（(区-1)*94 + (点-1)）から Unicode への表です。0 は対応する文字がないことを表します。", jis0208)
 	writeTable(&b, "jis0212Decode", "jis0212Decode は JIS X 0212 の区点（(区-1)*94 + (点-1)）から Unicode への表です。0 は対応する文字がないことを表します。", jis0212)
 
+	writeEncodeTables(&b, jis0208, jis0212)
+
 	src, err := format.Source(b.Bytes())
 	if err != nil {
 		log.Fatal(err)
@@ -147,4 +149,94 @@ func writeTable(b *bytes.Buffer, name, comment string, table *[94 * 94]uint16) {
 		}
 	}
 	b.WriteString("}\n\n")
+}
+
+// encodeOnly は、デコードの表にはないが PHP の 'EUC-JP' がエンコードで受け付ける文字です。
+// 値は EUC-JP の 2 バイトです。
+var encodeOnly = map[rune]uint16{
+	0x203E: 0xA1B1, // ‾ OVERLINE → ￣
+	0x2225: 0xA1C2, // ∥ PARALLEL TO → ‖
+	0xFF0D: 0xA1DD, // － FULLWIDTH HYPHEN-MINUS → −
+	0xFF5E: 0xA1C1, // ～ FULLWIDTH TILDE → 〜
+	0xFFE0: 0xA1F1, // ￠ FULLWIDTH CENT SIGN → ¢
+	0xFFE1: 0xA1F2, // ￡ FULLWIDTH POUND SIGN → £
+	0xFFE2: 0xA2CC, // ￢ FULLWIDTH NOT SIGN → ¬
+}
+
+// encodeBlockSize は encodeBlocks の 1 ブロックの文字数です。eucjp.go の lookup は、
+// Unicode の上位 8 ビットでブロックを、下位 8 ビットでブロックの中の位置を選びます。
+const encodeBlockSize = 256
+
+// writeEncodeTables は Unicode（BMP）から EUC-JP への 2 段の表を出力します。
+//
+// 値は 16 ビットで、0 は対応する文字がないことを表します。
+//   - JIS X 0208 と半角カナ（0x8E）: EUC-JP の 2 バイトそのまま。下位バイトは 0xA1 以上です。
+//   - JIS X 0212: 0x8F に続く 2 バイトのうち、下位バイトの最上位ビットを落としたもの。
+//
+// ASCII（U+007F 以下）は表を引かずに 1 バイトで出力するので、表には入れません
+// （JIS X 0212 の 0x8FA2B7 は U+007E に対応しますが、エンコードでは使いません）。
+func writeEncodeTables(b *bytes.Buffer, jis0208, jis0212 *[94 * 94]uint16) {
+	var flat [0x10000]uint16
+	for i, u := range jis0208 {
+		if u >= 0x80 {
+			flat[u] = uint16(i/94+0xA1)<<8 | uint16(i%94+0xA1)
+		}
+	}
+	for i, u := range jis0212 {
+		// 両方の表にある文字は JIS X 0208 を使う。
+		if u >= 0x80 && flat[u] == 0 {
+			flat[u] = uint16(i/94+0xA1)<<8 | uint16(i%94+0x21)
+		}
+	}
+	for r, v := range encodeOnly {
+		flat[r] = v
+	}
+	for r := 0xFF61; r <= 0xFF9F; r++ {
+		flat[r] = 0x8E<<8 | uint16(r-0xFF61+0xA1)
+	}
+
+	// ブロック 0 は「対応する文字がない」ブロックで、空のブロックはすべてここを指す。
+	var index [0x10000 / encodeBlockSize]uint8
+	blocks := make([]uint16, encodeBlockSize)
+	for i := range index {
+		block := flat[i*encodeBlockSize : (i+1)*encodeBlockSize]
+		empty := true
+		for _, v := range block {
+			if v != 0 {
+				empty = false
+				break
+			}
+		}
+		if empty {
+			continue
+		}
+		n := len(blocks) / encodeBlockSize
+		if n > 0xFF {
+			log.Fatal("encodeIndex が uint8 に収まりません")
+		}
+		index[i] = uint8(n)
+		blocks = append(blocks, block...)
+	}
+
+	fmt.Fprintf(b, "// encodeIndex は Unicode の上位 8 ビットから encodeBlocks のブロック番号への表です。\n// 0 は、そのブロックに対応する文字が 1 つもないことを表します。\nvar encodeIndex = [%d]uint8{", len(index))
+	for i, v := range index {
+		if i%16 == 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(b, "%d,", v)
+	}
+	b.WriteString("\n}\n\n")
+
+	fmt.Fprintf(b, "// encodeBlocks は Unicode から EUC-JP への表です。添字は encodeIndex のブロック番号 × %d + Unicode の下位 8 ビット。\n// 値の意味は eucjp.go の lookup を参照。\nvar encodeBlocks = [%d * %d]uint16{", encodeBlockSize, len(blocks)/encodeBlockSize, encodeBlockSize)
+	for i, v := range blocks {
+		if i%16 == 0 {
+			b.WriteString("\n")
+		}
+		if v == 0 {
+			b.WriteString("0,")
+		} else {
+			fmt.Fprintf(b, "0x%04X,", v)
+		}
+	}
+	b.WriteString("\n}\n")
 }
