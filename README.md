@@ -161,6 +161,21 @@ SHOW client_encoding;
 これは移行期間の暫定機能です。移行完了後はsqlcのoverrideを通常の`string`（または変換しないUTF-8専用型）へ変更し、
 旧DB向けの`EUCString`を新規用途で使わないことを推奨します。
 
+## Development
+
+[Nix](https://nixos.org/)（flakes を有効にしたもの）があれば、`nix develop`でテストに要るツールをそろえられます。
+シェルには Go 1.26、`-race`に使う C コンパイラ（Linux では gcc、macOS では clang）、PostgreSQL 18 が入り、`CGO_ENABLED=1`が設定されます。
+
+```sh
+nix develop -c go vet ./...
+nix develop -c gofmt -l .
+nix develop -c go test -count=1 ./...
+nix develop -c go test -race ./...
+```
+
+`nix develop`だけを実行すると、これらのツールが使えるシェルに入ります。
+PostgreSQL は、実際のDBで読み書きを手で確かめるときに使います。テストはDBを使いません。
+
 ## License
 
 MIT
