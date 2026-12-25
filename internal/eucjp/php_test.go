@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"golang.org/x/text/transform"
 )
 
 // PHP 8.5.14 の mbstring 'EUC-JP' の全件の変換結果（testdata/php/dump.php の出力）の SHA-256 です。
@@ -40,11 +38,7 @@ func decodeInputs() [][]byte {
 func dumpDecode() []byte {
 	var buf bytes.Buffer
 	for _, in := range decodeInputs() {
-		out, _, err := transform.Bytes(NewDecoder(), in)
-		if err != nil {
-			panic(err)
-		}
-		fmt.Fprintf(&buf, "%x\t%x\n", in, out)
+		fmt.Fprintf(&buf, "%x\t%x\n", in, Decode(in))
 	}
 	return buf.Bytes()
 }
@@ -55,7 +49,7 @@ func dumpEncode() []byte {
 		if r >= 0xD800 && r <= 0xDFFF {
 			continue
 		}
-		out, _, err := transform.String(NewEncoder(), string(r))
+		out, err := Encode(string(r))
 		if err != nil {
 			fmt.Fprintf(&buf, "%X\t-\n", r)
 		} else {

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/takaoyuri/eucstring/internal/eucjp"
 )
 
 // benchTexts はベンチマークの入力（UTF-8）。名前の数字はおおよそのバイト数。
@@ -33,7 +34,7 @@ var benchFew = []string{"ascii30", "ja8", "ja30", "ja3k", "mixed60"}
 
 func mustEUC(b *testing.B, name string) []byte {
 	b.Helper()
-	euc, err := utf8ToEUCJP(benchTexts[name])
+	euc, err := eucjp.Encode(benchTexts[name])
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -46,9 +47,7 @@ func BenchmarkDecode(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := eucJPToUTF8(euc); err != nil {
-					b.Fatal(err)
-				}
+				_ = eucjp.Decode(euc)
 			}
 		})
 	}
@@ -61,7 +60,7 @@ func BenchmarkEncode(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := utf8ToEUCJP(s); err != nil {
+				if _, err := eucjp.Encode(s); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -138,7 +137,8 @@ func BenchmarkScanParallel(b *testing.B) {
 				var e EUCString
 				for pb.Next() {
 					if err := e.Scan(euc); err != nil {
-						b.Fatal(err)
+						b.Error(err)
+						return
 					}
 				}
 			})
@@ -155,7 +155,8 @@ func BenchmarkValueParallel(b *testing.B) {
 			b.RunParallel(func(pb *testing.PB) {
 				for pb.Next() {
 					if _, err := e.Value(); err != nil {
-						b.Fatal(err)
+						b.Error(err)
+						return
 					}
 				}
 			})

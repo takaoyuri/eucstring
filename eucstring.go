@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/takaoyuri/eucstring/internal/eucjp"
-	"golang.org/x/text/transform"
 )
 
 // errors.Is で判定するためのエラー。メッセージは既存の文言を保つため、"EUCString: " の接頭辞を付けて包んで返す。
@@ -30,17 +29,16 @@ func (e *EUCString) Scan(src any) error {
 		return nil
 	}
 
-	var data []byte
+	var utf8Str string
+	var err error
 	switch v := src.(type) {
 	case []byte:
-		data = v
+		utf8Str, err = decode(v)
 	case string:
-		data = []byte(v)
+		utf8Str, err = decode(v)
 	default:
 		return fmt.Errorf("EUCString: unsupported type: %T", src)
 	}
-
-	utf8Str, err := decode(data)
 	if err != nil {
 		return fmt.Errorf("EUCString: failed to decode database value: %w", err)
 	}
@@ -56,7 +54,7 @@ func (e *EUCString) ScanText(v pgtype.Text) error {
 		return nil
 	}
 
-	utf8Str, err := decode([]byte(v.String))
+	utf8Str, err := decode(v.String)
 	if err != nil {
 		return fmt.Errorf("EUCString: failed to decode database value: %w", err)
 	}
@@ -67,31 +65,36 @@ func (e *EUCString) ScanText(v pgtype.Text) error {
 
 // Value はdatabase/sql/driverのValuerインターフェースを実装
 func (e EUCString) Value() (driver.Value, error) {
-	// EUC-JPモードでも先に判定する（エンコーダは不正なUTF-8も「変換できない文字」として返すため）
-	if !utf8.ValidString(string(e)) {
-		return nil, fmt.Errorf("EUCString: %w", ErrInvalidUTF8)
-	}
 	if isUTF8Mode() {
+		if !utf8.ValidString(string(e)) {
+			return nil, fmt.Errorf("EUCString: %w", ErrInvalidUTF8)
+		}
 		return string(e), nil
 	}
 
 	// UTF-8からEUC-JPに変換して保存
-	eucData, err := utf8ToEUCJP(string(e))
+	eucData, err := eucjp.Encode(string(e))
 	if err != nil {
+		// 不正なUTF-8は、変換できない文字より前にあっても後ろにあっても ErrInvalidUTF8 にする
+		// （エンコーダは不正なUTF-8も「変換できない文字」として返すため、ここで見分ける）。
+		if !utf8.ValidString(string(e)) {
+			return nil, fmt.Errorf("EUCString: %w", ErrInvalidUTF8)
+		}
 		return nil, fmt.Errorf("EUCString: %w: %w", ErrUnencodable, err)
 	}
 	return eucData, nil
 }
 
-func decode(data []byte) (string, error) {
+func decode[T string | []byte](data T) (string, error) {
 	if isUTF8Mode() {
-		if !utf8.Valid(data) {
+		s := string(data)
+		if !utf8.ValidString(s) {
 			return "", ErrInvalidUTF8
 		}
-		return string(data), nil
+		return s, nil
 	}
 
-	return eucJPToUTF8(data)
+	return eucjp.Decode(data), nil
 }
 
 // String はstringerインターフェースを実装
@@ -118,24 +121,4 @@ func (e *EUCString) UnmarshalJSON(data []byte) error {
 
 	*e = EUCString(s)
 	return nil
-}
-
-// eucJPToUTF8 はEUC-JPバイト列をUTF-8文字列に変換する。
-// 変換はPHP 8.5のmbstring 'EUC-JP'と同じで、不正なバイト列は '?' に置き換わる。
-func eucJPToUTF8(data []byte) (string, error) {
-	utf8Data, _, err := transform.Bytes(eucjp.NewDecoder(), data)
-	if err != nil {
-		return "", err
-	}
-	return string(utf8Data), nil
-}
-
-// utf8ToEUCJP はUTF-8文字列をEUC-JPバイト列に変換する。
-// 変換はPHP 8.5のmbstring 'EUC-JP'と同じで、変換できない文字があると *eucjp.UnencodableError を返す。
-func utf8ToEUCJP(str string) ([]byte, error) {
-	eucData, _, err := transform.Bytes(eucjp.NewEncoder(), []byte(str))
-	if err != nil {
-		return nil, err
-	}
-	return eucData, nil
 }

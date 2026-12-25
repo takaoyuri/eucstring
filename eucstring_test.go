@@ -3,6 +3,7 @@ package eucstring
 import (
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -288,4 +289,18 @@ func TestEUCString_ValueInvalidUTF8(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidUTF8)
 	require.NotErrorIs(t, err, ErrUnencodable)
 	require.EqualError(t, err, "EUCString: value is not valid UTF-8")
+}
+
+// 変換できない文字と不正なUTF-8の両方があるときは、順序に関係なく ErrInvalidUTF8 になる。
+func TestEUCString_ValueErrorPrecedence(t *testing.T) {
+	for _, s := range []string{"①\xff", "\xff①", "あ①い\xE3\x81"} {
+		_, err := EUCString(s).Value()
+		if !errors.Is(err, ErrInvalidUTF8) || errors.Is(err, ErrUnencodable) {
+			t.Errorf("%q: err = %v, want ErrInvalidUTF8", s, err)
+		}
+	}
+	v, err := EUCString("").Value()
+	if b, ok := v.([]byte); err != nil || !ok || b == nil || len(b) != 0 {
+		t.Errorf("空文字列: got %#v, %v, want 空で nil でない []byte", v, err)
+	}
 }
