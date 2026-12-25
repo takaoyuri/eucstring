@@ -27,27 +27,52 @@ type Book struct {
 
 ## EUC-JPの変換
 
-EUC-JPとUTF-8の変換は、PHP 8.5のmbstringで`'EUC-JP'`を指定したときと同じ結果になります。
-正しいバイト列も不正なバイト列も、PHP 8.5.14の`mb_convert_encoding`（既定の設定）と全件で同じ結果になることをテストで確かめています。
+### 対応表
 
-- 読み込み（EUC-JP→UTF-8）
-  - JIS X 0208（2バイト）、半角カナ（`0x8E`）、JIS X 0212（`0x8F`の3バイト）を読みます。
-  - `0xA1C1`は〜 U+301C WAVE DASH、`0xA1C2`は‖ U+2016、`0xA1DD`は− U+2212、`0xA1F1` `0xA1F2` `0xA2CC`は¢ £ ¬ になります。
-  - NEC特殊文字（13区）とNEC選定IBM拡張文字（89〜92区）は読めません。
-  - 読めないバイト列はエラーにせず、`?`に置き換えます。PHPと同じく、先頭バイトに続くバイトは、ASCIIでも一緒に`?`になります（例: `0xA4 0x41`は`?`）。
-- 書き込み（UTF-8→EUC-JP）
-  - 〜 U+301C と ～ U+FF5E はどちらも`0xA1C1`になります。‖と∥、−と－、¢と￠、£と￡、¬と￢も同じです。
-  - ‾ U+203E OVERLINEは`0xA1B1`（読むと￣ U+FFE3）になります。
-  - JIS X 0212の文字（À、丂など）は`0x8F`の3バイトで書きます。
-  - NEC特殊文字とIBM拡張文字（① Ⅰ ㈱ 髙 﨑など）、¥ U+00A5、— U+2014、NO-BREAK SPACE、絵文字は書けません。`Value`は`ErrUnencodable`を返します。
+文字の対応は、Unicode, Inc.の対応表JIS0208.TXT（JIS X 0208）とJIS0212.TXT（JIS X 0212）に基づきます。
+表は`go generate`で`internal/eucjp/tables.go`に生成しています。
 
-対応表はUnicode, Inc.のJIS0208.TXTとJIS0212.TXTから`go generate`で生成しています（`internal/eucjp`）。
+| バイト列 | 文字 |
+| --- | --- |
+| `0x00`〜`0x7F` | ASCII（U+0000〜U+007F） |
+| `0x8E` `0xA1`〜`0xDF` | 半角カナ（U+FF61〜U+FF9F） |
+| `0xA1`〜`0xFE`の2バイト | JIS X 0208（JIS0208.TXTの対応） |
+| `0x8F`と`0xA1`〜`0xFE`の2バイト | JIS X 0212（JIS0212.TXTの対応） |
+
+この2つの表と違うのは次の8点です。
+
+| 種類 | 文字 | バイト列 |
+| --- | --- | --- |
+| 読み書きとも | ＼ U+FF3C FULLWIDTH REVERSE SOLIDUS（JIS0208.TXTではU+005C） | `0xA1C0` |
+| 書き込みだけ | ‾ U+203E OVERLINE | `0xA1B1`（読むと￣ U+FFE3） |
+| 書き込みだけ | ∥ U+2225 PARALLEL TO | `0xA1C2`（読むと‖ U+2016） |
+| 書き込みだけ | － U+FF0D FULLWIDTH HYPHEN-MINUS | `0xA1DD`（読むと− U+2212） |
+| 書き込みだけ | ～ U+FF5E FULLWIDTH TILDE | `0xA1C1`（読むと〜 U+301C） |
+| 書き込みだけ | ￠ U+FFE0 FULLWIDTH CENT SIGN | `0xA1F1`（読むと¢ U+00A2） |
+| 書き込みだけ | ￡ U+FFE1 FULLWIDTH POUND SIGN | `0xA1F2`（読むと£ U+00A3） |
+| 書き込みだけ | ￢ U+FFE2 FULLWIDTH NOT SIGN | `0xA2CC`（読むと¬ U+00AC） |
+
+~ U+007Eは`0x7E`と`0x8FA2B7`（JIS X 0212）の両方から読み、`0x7E`で書きます。
+
+### 読めないバイト列
+
+- 対応表にない区点は読めません。NEC特殊文字（13区）とNEC選定IBM拡張文字（89〜92区）も対応表にないので読めません。
+- 読めないバイト列はエラーにせず、`?`に置き換えます。区切りは次のとおりです。
+  - 先頭バイトが`0xA1`〜`0xFE`か`0x8E`なら、続く1バイトと合わせて`?` 1つにします。続くバイトがASCIIでも一緒に置き換えます（例: `0xA4 0x41 0x42`は`?B`）。
+  - 先頭バイトが`0x8F`なら、続く2バイトと合わせて`?` 1つにします。続くバイトが2つないまま終わるときは、残りをまとめて`?` 1つにします。
+  - それ以外の`0x80`〜`0xFF`（`0x80`〜`0x8D`、`0x90`〜`0xA0`、`0xFF`）と、末尾で途切れた先頭バイトは、1バイトを`?` 1つにします。
+
+### 書けない文字
+
+対応表にない文字は書けません。`Value`は`ErrUnencodable`を返します。
+NEC特殊文字とIBM拡張文字（① Ⅰ ㈱ 髙 﨑など）、¥ U+00A5、— U+2014、NO-BREAK SPACE、絵文字などが該当します。
+書けない文字のうち一部は、`ReplaceUnsupported`で書ける文字に置き換えられます。
 
 ### golang.org/x/text/encoding/japanese からの変更点（破壊的変更）
 
 以前の版は`golang.org/x/text/encoding/japanese`の`EUCJP`（WHATWG Encoding Standardの対応表）で変換していました。次の点で結果が変わります。
 
-| 項目 | 以前 | 現在（PHP 8.5の`'EUC-JP'`） |
+| 項目 | 以前 | 現在 |
 | --- | --- | --- |
 | `0xA1C1` `0xA1C2` `0xA1DD` `0xA1F1` `0xA1F2` `0xA2CC`の読み込み | ～ ∥ － ￠ ￡ ￢（全角） | 〜 ‖ − ¢ £ ¬ |
 | 13区・89〜92区の読み込み | ① 髙などとして読む | 読めない（`?`） |
