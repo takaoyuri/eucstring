@@ -67,6 +67,27 @@ type Book struct {
 NEC特殊文字とIBM拡張文字（① Ⅰ ㈱ 髙 﨑など）、¥ U+00A5、— U+2014、NO-BREAK SPACE、絵文字などが該当します。
 書けない文字を別の文字に置き換える機能はありません。置き換えが必要なら、`Value`を呼ぶ前に呼び出し側で置き換えてください。
 
+書く前に調べるには`Unencodable`を使います。書けない文字を、重複を除いて出現順に返します（なければ`nil`）。
+判定は`Value`と同じ表で行い、`SetMode`の設定には関係しません。不正なUTF-8のバイトは文字ではないので結果に含めません（`utf8.ValidString`で調べてください）。
+
+```go
+if bad := eucstring.Unencodable(name); bad != nil {
+	// name が "髙橋①様" なら bad は ['髙' '①']
+	return fmt.Errorf("EUC-JPで書けない文字があります: %q", bad)
+}
+```
+
+`Value`が返したエラーからは、`errors.As`で`*eucstring.UnencodableError`を取り出せます。
+`Rune`は書けない最初の文字、`Offset`はその文字が始まる位置（値の先頭からのバイト数）です。
+
+```go
+_, err := eucstring.EUCString("株式会社①").Value()
+var ue *eucstring.UnencodableError
+if errors.As(err, &ue) {
+	fmt.Printf("%q at byte %d\n", ue.Rune, ue.Offset) // '①' at byte 12
+}
+```
+
 ### v0.3.0 からの変更点（破壊的変更）
 
 #### 変換の対応
@@ -145,7 +166,7 @@ WHERE REGEXP_LIKE(
 
 | エラー | 返す場面 |
 | --- | --- |
-| `ErrUnencodable` | `Value`（EUC-JPモード）: EUC-JPに変換できない文字がある |
+| `ErrUnencodable` | `Value`（EUC-JPモード）: EUC-JPに変換できない文字がある。最初の文字と位置は`errors.As`で`*UnencodableError`として取り出せる |
 | `ErrInvalidUTF8` | `Value`: 値が不正なUTF-8 / `Scan`・`ScanText`（UTF-8モード）: DBの値が不正なUTF-8 |
 
 `Scan`に未対応の型を渡したときのエラーは、どちらにも当たりません（呼び出し側の不具合のため）。
