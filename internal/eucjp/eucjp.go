@@ -12,7 +12,6 @@ package eucjp
 
 import (
 	"fmt"
-	"sync"
 	"unicode/utf8"
 
 	"golang.org/x/text/transform"
@@ -95,45 +94,21 @@ func (decoder) Transform(dst, src []byte, atEOF bool) (nDst, nSrc int, err error
 	return nDst, nSrc, nil
 }
 
-// encodeOnly は、デコードの表にはないが PHP の 'EUC-JP' がエンコードで受け付ける文字です。
-// 値は EUC-JP の 2 バイトです。
-var encodeOnly = map[rune]uint32{
-	0x203E: 0xA1B1, // ‾ OVERLINE → ￣
-	0x2225: 0xA1C2, // ∥ PARALLEL TO → ‖
-	0xFF0D: 0xA1DD, // － FULLWIDTH HYPHEN-MINUS → −
-	0xFF5E: 0xA1C1, // ～ FULLWIDTH TILDE → 〜
-	0xFFE0: 0xA1F1, // ￠ FULLWIDTH CENT SIGN → ¢
-	0xFFE1: 0xA1F2, // ￡ FULLWIDTH POUND SIGN → £
-	0xFFE2: 0xA2CC, // ￢ FULLWIDTH NOT SIGN → ¬
+// lookup は Unicode の文字 r（U+0080 以上）に対応する EUC-JP の値を表から引きます。
+// 対応する文字がなければ 0 を返します。値は次のどちらかです。
+//   - 下位バイトが 0x80 以上: EUC-JP の 2 バイトそのまま（JIS X 0208 と半角カナ）。
+//   - 下位バイトが 0x80 未満: 0x8F に続く 2 バイトのうち、下位バイトの最上位ビットを落としたもの（JIS X 0212）。
+func lookup(r rune) uint16 {
+	if r > 0xFFFF {
+		return 0
+	}
+	return encodeBlocks[int(encodeIndex[r>>8])<<8|int(r&0xFF)]
 }
-
-// encodeTable は Unicode から EUC-JP のバイト列（2 バイトか 3 バイトを 1 つの数にしたもの）への表です。
-// デコードの表から逆引きで作ります。JIS X 0208 と JIS X 0212 の表に同じ文字はありません。
-// 表には JIS X 0212 の 0x8FA2B7 から U+007E が入りますが、Transform は ASCII の文字を
-// 表を引く前に 1 バイトで出力するので、この値は使われません。
-var encodeTable = sync.OnceValue(func() map[rune]uint32 {
-	m := make(map[rune]uint32, 13000)
-	for i, u := range jis0208Decode {
-		if u != 0 {
-			m[rune(u)] = uint32(i/94+0xA1)<<8 | uint32(i%94+0xA1)
-		}
-	}
-	for i, u := range jis0212Decode {
-		if _, ok := m[rune(u)]; u != 0 && !ok {
-			m[rune(u)] = 0x8F<<16 | uint32(i/94+0xA1)<<8 | uint32(i%94+0xA1)
-		}
-	}
-	for r, v := range encodeOnly {
-		m[r] = v
-	}
-	return m
-})
 
 type encoder struct{ transform.NopResetter }
 
 // Transform は PHP の mb_wchar_to_eucjp と同じ表でエンコードします。
 func (encoder) Transform(dst, src []byte, atEOF bool) (nDst, nSrc int, err error) {
-	table := encodeTable()
 	for nSrc < len(src) {
 		r, size := rune(src[nSrc]), 1
 		var buf [3]byte
@@ -150,19 +125,14 @@ func (encoder) Transform(dst, src []byte, atEOF bool) (nDst, nSrc int, err error
 				}
 				return nDst, nSrc, &UnencodableError{Rune: utf8.RuneError}
 			}
-			if r >= 0xFF61 && r <= 0xFF9F {
-				buf[0], buf[1] = 0x8E, byte(r-0xFF61+0xA1)
-				out = buf[:2]
-				break
-			}
-			v, ok := table[r]
-			if !ok {
+			v := lookup(r)
+			switch {
+			case v == 0:
 				return nDst, nSrc, &UnencodableError{Rune: r}
-			}
-			if v > 0xFFFF {
-				buf[0], buf[1], buf[2] = byte(v>>16), byte(v>>8), byte(v)
+			case v&0x80 == 0:
+				buf[0], buf[1], buf[2] = 0x8F, byte(v>>8), byte(v)|0x80
 				out = buf[:3]
-			} else {
+			default:
 				buf[0], buf[1] = byte(v>>8), byte(v)
 				out = buf[:2]
 			}
