@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
-	"golang.org/x/text/encoding/japanese"
+	"github.com/takaoyuri/eucstring/internal/eucjp"
 	"golang.org/x/text/transform"
 )
 
@@ -120,20 +120,20 @@ func (e *EUCString) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// eucJPToUTF8 はEUC-JPバイト列をUTF-8文字列に変換する
+// eucJPToUTF8 はEUC-JPバイト列をUTF-8文字列に変換する。
+// 変換はPHP 8.5のmbstring 'EUC-JP'と同じで、不正なバイト列は '?' に置き換わる。
 func eucJPToUTF8(data []byte) (string, error) {
-	decoder := japanese.EUCJP.NewDecoder()
-	utf8Data, _, err := transform.Bytes(decoder, data)
+	utf8Data, _, err := transform.Bytes(eucjp.NewDecoder(), data)
 	if err != nil {
 		return "", err
 	}
 	return string(utf8Data), nil
 }
 
-// utf8ToEUCJP はUTF-8文字列をEUC-JPバイト列に変換する
+// utf8ToEUCJP はUTF-8文字列をEUC-JPバイト列に変換する。
+// 変換はPHP 8.5のmbstring 'EUC-JP'と同じで、変換できない文字があると *eucjp.UnencodableError を返す。
 func utf8ToEUCJP(str string) ([]byte, error) {
-	encoder := japanese.EUCJP.NewEncoder()
-	eucData, _, err := transform.Bytes(encoder, []byte(str))
+	eucData, _, err := transform.Bytes(eucjp.NewEncoder(), []byte(str))
 	if err != nil {
 		return nil, err
 	}
