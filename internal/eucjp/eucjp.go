@@ -13,8 +13,6 @@ package eucjp
 import (
 	"fmt"
 	"unicode/utf8"
-
-	"golang.org/x/text/transform"
 )
 
 // replacement はデコードできないバイト列の代わりに出力する文字です。
@@ -31,70 +29,151 @@ func (e *UnencodableError) Error() string {
 	return fmt.Sprintf("U+%04X cannot be encoded in EUC-JP", e.Rune)
 }
 
-// NewDecoder は EUC-JP を UTF-8 に変換する Transformer を返します。
-func NewDecoder() transform.Transformer { return decoder{} }
+// bytestring は string と []byte のどちらも受け取るための制約です。
+type bytestring interface{ ~string | ~[]byte }
 
-// NewEncoder は UTF-8 を EUC-JP に変換する Transformer を返します。
-// 変換できない文字があると *UnencodableError を返します。
-func NewEncoder() transform.Transformer { return encoder{} }
+// decodeStackSize は Decode がスタックに置く作業用バッファの大きさです。
+// 出力の上限がこれ以下なら、割り当ては返す文字列の 1 回だけになります。
+const decodeStackSize = 128
 
-type decoder struct{ transform.NopResetter }
-
-// Transform は PHP の mb_eucjp_to_wchar と同じ手順でデコードします。
+// Decode は EUC-JP の src 全体を UTF-8 の文字列に変換します。手順は PHP の mb_eucjp_to_wchar と同じです。
 // 先頭バイトが 0xA1–0xFE か 0x8E なら次の 1 バイトを、0x8F なら次の 2 バイトを、
 // 値に関係なく 1 つの文字として消費します。対応する文字がなければ '?' を 1 つ出します。
 // 0x8F の後ろに 2 バイトなく入力が終わるときは、'?' を 1 つ出して残りを捨てます。
-func (decoder) Transform(dst, src []byte, atEOF bool) (nDst, nSrc int, err error) {
-	for nSrc < len(src) {
-		c := src[nSrc]
-		r, size := rune(replacement), 1
+func Decode[T bytestring](src T) string {
+	i := asciiLen(src)
+	if i == len(src) {
+		return string(src)
+	}
+
+	// 出力が最も長くなるのは EUC-JP の 2 バイトが UTF-8 の 3 バイトになるときで、
+	// 入力の 1.5 倍（端数は切り上げ）を超えません。dst はこの上限で用意するので、
+	// 以降は dst の残りを調べません。
+	rest := len(src) - i
+	bound := i + rest + (rest+1)/2
+	var stack [decodeStackSize]byte
+	dst := stack[:]
+	if bound > len(stack) {
+		dst = make([]byte, bound)
+	}
+	n := copy(dst, src[:i])
+
+	for i < len(src) {
+		c := src[i]
+		if c < 0x80 {
+			run := asciiLen(src[i:])
+			n += copy(dst[n:], src[i:i+run])
+			i += run
+			continue
+		}
+		// u は変換後の文字。0 は対応する文字がないことを表し、'?' を出力する。
+		var u uint16
+		size := 1
 		switch {
-		case c < 0x80:
-			r = rune(c)
-		case c >= 0xA1 && c <= 0xFE || c == 0x8E:
-			if nSrc+1 >= len(src) {
-				if !atEOF {
-					return nDst, nSrc, transform.ErrShortSrc
-				}
-				break
-			}
-			size = 2
-			c2 := src[nSrc+1]
-			if c == 0x8E {
-				if c2 >= 0xA1 && c2 <= 0xDF {
-					r = 0xFF61 + rune(c2-0xA1)
-				}
-			} else if c2 >= 0xA1 && c2 <= 0xFE {
-				if u := jis0208Decode[int(c-0xA1)*94+int(c2-0xA1)]; u != 0 {
-					r = rune(u)
+		case c == 0x8E:
+			if i+1 < len(src) {
+				size = 2
+				if c2 := src[i+1]; c2 >= 0xA1 && c2 <= 0xDF {
+					u = 0xFF61 + uint16(c2-0xA1)
 				}
 			}
 		case c == 0x8F:
-			if nSrc+2 >= len(src) {
-				if !atEOF {
-					return nDst, nSrc, transform.ErrShortSrc
-				}
-				size = len(src) - nSrc
+			if i+2 >= len(src) {
+				size = len(src) - i
 				break
 			}
 			size = 3
-			c2, c3 := src[nSrc+1], src[nSrc+2]
+			c2, c3 := src[i+1], src[i+2]
 			if c2 >= 0xA1 && c2 <= 0xFE && c3 >= 0xA1 && c3 <= 0xFE {
-				if u := jis0212Decode[int(c2-0xA1)*94+int(c3-0xA1)]; u != 0 {
-					r = rune(u)
+				u = jis0212Decode[int(c2-0xA1)*94+int(c3-0xA1)]
+			}
+		case c >= 0xA1 && c <= 0xFE:
+			if i+1 < len(src) {
+				size = 2
+				if c2 := src[i+1]; c2 >= 0xA1 && c2 <= 0xFE {
+					u = jis0208Decode[int(c-0xA1)*94+int(c2-0xA1)]
 				}
 			}
 		}
-		if nDst+utf8.RuneLen(r) > len(dst) {
-			return nDst, nSrc, transform.ErrShortDst
+		i += size
+
+		switch {
+		case u == 0:
+			dst[n] = replacement
+			n++
+		case u < 0x80:
+			dst[n] = byte(u)
+			n++
+		case u < 0x800:
+			dst[n], dst[n+1] = 0xC0|byte(u>>6), 0x80|byte(u)&0x3F
+			n += 2
+		default:
+			dst[n], dst[n+1], dst[n+2] = 0xE0|byte(u>>12), 0x80|byte(u>>6)&0x3F, 0x80|byte(u)&0x3F
+			n += 3
 		}
-		nDst += utf8.EncodeRune(dst[nDst:], r)
-		nSrc += size
 	}
-	return nDst, nSrc, nil
+	return string(dst[:n])
+}
+
+// Encode は UTF-8 の s 全体を、PHP の mb_wchar_to_eucjp と同じ表で EUC-JP に変換します。
+// 変換できない文字や不正な UTF-8 があると、最初の 1 つを *UnencodableError で返します。
+// 空の s には、nil ではない長さ 0 のスライスを返します。
+func Encode(s string) ([]byte, error) {
+	i := asciiLen(s)
+	if i == len(s) {
+		dst := make([]byte, len(s))
+		copy(dst, s)
+		return dst, nil
+	}
+
+	// 日本語の文字は UTF-8 の 3 バイトが 2 バイトになるので、ふつうは len(s) で足りる。
+	// UTF-8 の 2 バイトが JIS X 0212 の 3 バイトになる文字（é など）が多いときだけ、append が伸ばす。
+	dst := make([]byte, i, len(s))
+	copy(dst, s[:i])
+
+	for i < len(s) {
+		if s[i] < utf8.RuneSelf {
+			run := asciiLen(s[i:])
+			dst = append(dst, s[i:i+run]...)
+			i += run
+			continue
+		}
+		// 日本語の文字の大半を占める UTF-8 の 3 バイトは、ここで直接解く。
+		// 後続バイトの形が正しく、U+0800 以上で、表に対応があるものだけを扱う。
+		// サロゲート（U+D800–U+DFFF）は表に対応がないので、下の一般の経路でエラーになる。
+		if c := s[i]; c&0xF0 == 0xE0 && i+2 < len(s) {
+			c1, c2 := s[i+1], s[i+2]
+			if c1&0xC0 == 0x80 && c2&0xC0 == 0x80 {
+				r := rune(c&0x0F)<<12 | rune(c1&0x3F)<<6 | rune(c2&0x3F)
+				if r >= 0x800 {
+					if v := lookup(r); v&0x80 != 0 {
+						dst = append(dst, byte(v>>8), byte(v))
+						i += 3
+						continue
+					}
+				}
+			}
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			return nil, &UnencodableError{Rune: utf8.RuneError}
+		}
+		v := lookup(r)
+		switch {
+		case v == 0:
+			return nil, &UnencodableError{Rune: r}
+		case v&0x80 == 0:
+			dst = append(dst, 0x8F, byte(v>>8), byte(v)|0x80)
+		default:
+			dst = append(dst, byte(v>>8), byte(v))
+		}
+		i += size
+	}
+	return dst, nil
 }
 
 // lookup は Unicode の文字 r（U+0080 以上）に対応する EUC-JP の値を表から引きます。
+// r の上位のビットで encodeIndex からブロックを選び、下位 encodeBlockBits ビットでブロックの中の位置を選びます。
 // 対応する文字がなければ 0 を返します。値は次のどちらかです。
 //   - 下位バイトが 0x80 以上: EUC-JP の 2 バイトそのまま（JIS X 0208 と半角カナ）。
 //   - 下位バイトが 0x80 未満: 0x8F に続く 2 バイトのうち、下位バイトの最上位ビットを落としたもの（JIS X 0212）。
@@ -102,46 +181,22 @@ func lookup(r rune) uint16 {
 	if r > 0xFFFF {
 		return 0
 	}
-	return encodeBlocks[int(encodeIndex[r>>8])<<8|int(r&0xFF)]
+	return encodeBlocks[int(encodeIndex[r>>encodeBlockBits])<<encodeBlockBits|int(r)&(1<<encodeBlockBits-1)]
 }
 
-type encoder struct{ transform.NopResetter }
-
-// Transform は PHP の mb_wchar_to_eucjp と同じ表でエンコードします。
-func (encoder) Transform(dst, src []byte, atEOF bool) (nDst, nSrc int, err error) {
-	for nSrc < len(src) {
-		r, size := rune(src[nSrc]), 1
-		var buf [3]byte
-		var out []byte
-		switch {
-		case r < utf8.RuneSelf:
-			buf[0] = byte(r)
-			out = buf[:1]
-		default:
-			r, size = utf8.DecodeRune(src[nSrc:])
-			if r == utf8.RuneError && size == 1 {
-				if !atEOF && !utf8.FullRune(src[nSrc:]) {
-					return nDst, nSrc, transform.ErrShortSrc
-				}
-				return nDst, nSrc, &UnencodableError{Rune: utf8.RuneError}
-			}
-			v := lookup(r)
-			switch {
-			case v == 0:
-				return nDst, nSrc, &UnencodableError{Rune: r}
-			case v&0x80 == 0:
-				buf[0], buf[1], buf[2] = 0x8F, byte(v>>8), byte(v)|0x80
-				out = buf[:3]
-			default:
-				buf[0], buf[1] = byte(v>>8), byte(v)
-				out = buf[:2]
-			}
+// asciiLen は s の先頭から続く ASCII（0x80 未満）のバイト数を返します。
+// 8 バイトずつ最上位ビットを調べ、端数と ASCII でないバイトの手前は 1 バイトずつ調べます。
+func asciiLen[T bytestring](s T) int {
+	i := 0
+	for ; i+8 <= len(s); i += 8 {
+		w := uint64(s[i]) | uint64(s[i+1])<<8 | uint64(s[i+2])<<16 | uint64(s[i+3])<<24 |
+			uint64(s[i+4])<<32 | uint64(s[i+5])<<40 | uint64(s[i+6])<<48 | uint64(s[i+7])<<56
+		if w&0x8080808080808080 != 0 {
+			break
 		}
-		if nDst+len(out) > len(dst) {
-			return nDst, nSrc, transform.ErrShortDst
-		}
-		nDst += copy(dst[nDst:], out)
-		nSrc += size
 	}
-	return nDst, nSrc, nil
+	for i < len(s) && s[i] < 0x80 {
+		i++
+	}
+	return i
 }

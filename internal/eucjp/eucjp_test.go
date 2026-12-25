@@ -5,18 +5,7 @@ import (
 	"errors"
 	"testing"
 	"unicode/utf8"
-
-	"golang.org/x/text/transform"
 )
-
-func decode(t *testing.T, in []byte) string {
-	t.Helper()
-	out, _, err := transform.Bytes(NewDecoder(), in)
-	if err != nil {
-		t.Fatalf("% X: %v", in, err)
-	}
-	return string(out)
-}
 
 func TestDecode(t *testing.T) {
 	t.Parallel()
@@ -58,7 +47,7 @@ func TestDecode(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := decode(t, tt.in); got != tt.want {
+			if got := Decode(tt.in); got != tt.want {
 				t.Errorf("% X: got %q, want %q", tt.in, got, tt.want)
 			}
 		})
@@ -102,7 +91,7 @@ func TestEncode(t *testing.T) {
 		{"😀", nil},
 	}
 	for _, tt := range tests {
-		got, _, err := transform.String(NewEncoder(), tt.in)
+		got, err := Encode(tt.in)
 		if tt.want == nil {
 			var ue *UnencodableError
 			if !errors.As(err, &ue) || ue.Rune != []rune(tt.in)[0] {
@@ -110,105 +99,30 @@ func TestEncode(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || got != string(tt.want) {
+		if err != nil || !bytes.Equal(got, tt.want) {
 			t.Errorf("%q: got % X, %v, want % X", tt.in, got, err, tt.want)
 		}
 	}
 }
 
+// 不正な UTF-8 は、最初の 1 つを utf8.RuneError として返す。
 func TestEncodeInvalidUTF8(t *testing.T) {
 	t.Parallel()
 
-	_, _, err := transform.String(NewEncoder(), "a\xffb")
-	var ue *UnencodableError
-	if !errors.As(err, &ue) || ue.Rune != utf8.RuneError {
-		t.Errorf("err = %v, want UnencodableError for utf8.RuneError", err)
-	}
-}
-
-// transformInPieces は src を chunk バイトずつ渡し、dst を dstSize バイトずつ用意して変換する。
-// 一度に変換した結果と同じになることで、ErrShortSrc と ErrShortDst の扱いを確かめる。
-func transformInPieces(t *testing.T, tr transform.Transformer, src []byte, chunk, dstSize int) ([]byte, error) {
-	t.Helper()
-	var out []byte
-	dst := make([]byte, dstSize)
-	pending := []byte{}
-	for i := 0; ; {
-		end := min(i+chunk, len(src))
-		pending = append(pending, src[i:end]...)
-		i = end
-		atEOF := i == len(src)
-		for {
-			nDst, nSrc, err := tr.Transform(dst, pending, atEOF)
-			out = append(out, dst[:nDst]...)
-			pending = pending[nSrc:]
-			switch {
-			case errors.Is(err, transform.ErrShortDst):
-				if nDst == 0 && nSrc == 0 {
-					t.Fatalf("no progress with dst of %d bytes", dstSize)
-				}
-				continue
-			case errors.Is(err, transform.ErrShortSrc):
-				if atEOF {
-					t.Fatal("ErrShortSrc at EOF")
-				}
-			case err != nil:
-				return out, err
-			}
-			break
+	for _, in := range []string{
+		"a\xffb",
+		"\x80",
+		"あ\xE3\x81",        // 途中で終わる 3 バイト
+		"\xE3\x81A",        // 後続バイトが足りない
+		"\xE0\x82\xA7",     // § (U+00A7) の冗長な 3 バイト
+		"\xC0\x80",         // U+0000 の冗長な 2 バイト
+		"\xED\xA0\x80",     // サロゲート U+D800
+		"\xF4\x90\x80\x80", // U+10FFFF より大きい
+	} {
+		_, err := Encode(in)
+		var ue *UnencodableError
+		if !errors.As(err, &ue) || ue.Rune != utf8.RuneError {
+			t.Errorf("%q: err = %v, want UnencodableError for utf8.RuneError", in, err)
 		}
-		if atEOF {
-			if len(pending) != 0 {
-				t.Fatalf("%d bytes left at EOF", len(pending))
-			}
-			return out, nil
-		}
-	}
-}
-
-func TestDecodeInPieces(t *testing.T) {
-	t.Parallel()
-
-	var src []byte
-	for _, in := range decodeInputs() {
-		src = append(src, in...)
-	}
-	want, _, err := transform.Bytes(NewDecoder(), src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, chunk := range []int{1, 2, 3, 7} {
-		got, err := transformInPieces(t, NewDecoder(), src, chunk, 4)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(got, want) {
-			t.Errorf("chunk %d: result differs", chunk)
-		}
-	}
-}
-
-func TestEncodeInPieces(t *testing.T) {
-	t.Parallel()
-
-	src := []byte("テスト〜‾丂ｱﾟabc№")
-	want, _, err := transform.Bytes(NewEncoder(), src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, chunk := range []int{1, 2, 3} {
-		got, err := transformInPieces(t, NewEncoder(), src, chunk, 3)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(got, want) {
-			t.Errorf("chunk %d: got % X, want % X", chunk, got, want)
-		}
-	}
-
-	_, err = transformInPieces(t, NewEncoder(), []byte("あ①"), 1, 3)
-	var ue *UnencodableError
-	if !errors.As(err, &ue) || ue.Rune != '①' {
-		t.Errorf("err = %v, want UnencodableError for ①", err)
 	}
 }
