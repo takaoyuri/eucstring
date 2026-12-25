@@ -1,0 +1,134 @@
+package eucstring
+
+import (
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/stretchr/testify/require"
+)
+
+// jisX0208Glyphs は、JIS X 0208 の対応表と x/text（WHATWG）の対応表とで Unicode の値が違う7字です。
+// bytes は、この字を書くEUC-JPのバイトです（PHP 8.5.14 の mb_convert_encoding($s, 'EUC-JP', 'UTF-8') の結果と同じ）。
+var jisX0208Glyphs = []struct {
+	jis, whatwg rune
+	bytes       []byte
+}{
+	{0x301C, 0xFF5E, []byte{0xA1, 0xC1}}, // 〜 ～
+	{0x2212, 0xFF0D, []byte{0xA1, 0xDD}}, // − －
+	{0x2016, 0x2225, []byte{0xA1, 0xC2}}, // ‖ ∥
+	{0x00A2, 0xFFE0, []byte{0xA1, 0xF1}}, // ¢ ￠
+	{0x00A3, 0xFFE1, []byte{0xA1, 0xF2}}, // £ ￡
+	{0x00AC, 0xFFE2, []byte{0xA2, 0xCC}}, // ¬ ￢
+	{0x203E, 0xFFE3, []byte{0xA1, 0xB1}}, // ‾ ￣
+}
+
+func TestJISX0208GlyphsMatchTable(t *testing.T) {
+	t.Parallel()
+
+	require.Len(t, jisX0208Substitutes, len(jisX0208Glyphs))
+	for _, g := range jisX0208Glyphs {
+		require.Equalf(t, g.whatwg, jisX0208Substitutes[g.jis], "U+%04X", g.jis)
+	}
+}
+
+func TestEUCString_ValueJISX0208Glyphs(t *testing.T) {
+	t.Parallel()
+
+	for _, g := range jisX0208Glyphs {
+		t.Run(string(g.jis), func(t *testing.T) {
+			t.Parallel()
+
+			// JIS側の値を Value に直接渡す
+			got, err := EUCString(string(g.jis)).Value()
+			require.NoError(t, err)
+			require.Equal(t, g.bytes, got)
+
+			// WHATWG側の値も同じバイトになる
+			got, err = EUCString(string(g.whatwg)).Value()
+			require.NoError(t, err)
+			require.Equal(t, g.bytes, got)
+
+			// ReplaceUnsupported を通しても同じバイトになる
+			replaced, unsupported := ReplaceUnsupported(string(g.jis))
+			require.Nil(t, unsupported)
+			require.Equal(t, string(g.whatwg), replaced)
+			got, err = EUCString(replaced).Value()
+			require.NoError(t, err)
+			require.Equal(t, g.bytes, got)
+
+			// DBのバイトを読むとWHATWG側の値になり、書き戻すと元のバイトになる
+			var scanned EUCString
+			require.NoError(t, scanned.Scan(g.bytes))
+			require.Equal(t, EUCString(string(g.whatwg)), scanned)
+			got, err = scanned.Value()
+			require.NoError(t, err)
+			require.Equal(t, g.bytes, got)
+		})
+	}
+}
+
+// 〜 を含む値の保存と、〜 を含む値を鍵にした検索が、ErrUnencodable で失敗しないこと。
+func TestEUCString_ValueWaveDash(t *testing.T) {
+	t.Parallel()
+
+	// 保存前の検査で Value を直接呼ぶ経路
+	got, err := EUCString("12月29日〜1月3日").Value()
+	require.NoError(t, err)
+	want, err := utf8ToEUCJP("12月29日～1月3日")
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+
+	// sqlc の引数として pgx がエンコードする経路
+	v := EUCString("a〜b")
+	buf, err := pgtype.NewMap().Encode(pgtype.TextOID, pgtype.TextFormatCode, &v, nil)
+	require.NoError(t, err)
+	require.Equal(t, []byte{'a', 0xA1, 0xC1, 'b'}, buf)
+
+	// ReplaceUnsupported で置き換えて保存した値と、置き換えない鍵が同じバイトになる
+	replaced, _ := ReplaceUnsupported("a〜b")
+	saved, err := EUCString(replaced).Value()
+	require.NoError(t, err)
+	key, err := EUCString("a〜b").Value()
+	require.NoError(t, err)
+	require.Equal(t, saved, key)
+}
+
+func TestEUCString_ValueStillUnencodable(t *testing.T) {
+	t.Parallel()
+
+	// 7字以外の変換できない文字は、ReplaceUnsupported の対応表にあってもエラーになる
+	for _, s := range []string{"😀", "\u2014", "\u00A5", "\u00A0", "〜😀", "−\u2014"} {
+		_, err := EUCString(s).Value()
+		require.ErrorIsf(t, err, ErrUnencodable, "%q", s)
+		require.EqualError(t, err, "EUCString: failed to convert UTF-8 to EUC-JP: encoding: rune not supported by encoding.")
+	}
+}
+
+// 7字以外の全スカラーで、Value の結果が x/text の EUC-JP（utf8ToEUCJP）と同じであること。
+func TestEUCString_ValueOtherRunesUnchanged(t *testing.T) {
+	if testing.Short() {
+		t.Skip("全スカラーを回す")
+	}
+	t.Parallel()
+
+	encodable, unencodable := 0, 0
+	for r := rune(0); r <= 0x10FFFF; r++ {
+		if r >= 0xD800 && r <= 0xDFFF {
+			continue
+		}
+		if _, ok := jisX0208Substitutes[r]; ok {
+			continue
+		}
+		got, gotErr := encodeEUCJP(string(r))
+		want, wantErr := utf8ToEUCJP(string(r))
+		if (gotErr == nil) != (wantErr == nil) || string(got) != string(want) {
+			t.Fatalf("U+%04X: got %X %v, want %X %v", r, got, gotErr, want, wantErr)
+		}
+		if wantErr == nil {
+			encodable++
+		} else {
+			unencodable++
+		}
+	}
+	t.Logf("変換できる=%d 変換できない=%d", encodable, unencodable)
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -66,6 +67,10 @@ func (e *EUCString) ScanText(v pgtype.Text) error {
 }
 
 // Value はdatabase/sql/driverのValuerインターフェースを実装
+//
+// EUC-JPモードでは、〜 U+301C、− U+2212、‖ U+2016、¢ U+00A2、£ U+00A3、¬ U+00AC、‾ U+203E の7字を、
+// 同じEUC-JPの字（～ U+FF5E、－ U+FF0D、∥ U+2225、￠ U+FFE0、￡ U+FFE1、￢ U+FFE2、￣ U+FFE3）と同じバイトで書きます。
+// それ以外にEUC-JPに変換できない文字があると、ErrUnencodable を包んだエラーを返します。
 func (e EUCString) Value() (driver.Value, error) {
 	// EUC-JPモードでも先に判定する（エンコーダは不正なUTF-8も「変換できない文字」として返すため）
 	if !utf8.ValidString(string(e)) {
@@ -76,7 +81,7 @@ func (e EUCString) Value() (driver.Value, error) {
 	}
 
 	// UTF-8からEUC-JPに変換して保存
-	eucData, err := utf8ToEUCJP(string(e))
+	eucData, err := encodeEUCJP(string(e))
 	if err != nil {
 		return nil, fmt.Errorf("EUCString: %w: %w", ErrUnencodable, err)
 	}
@@ -130,7 +135,32 @@ func eucJPToUTF8(data []byte) (string, error) {
 	return string(utf8Data), nil
 }
 
-// utf8ToEUCJP はUTF-8文字列をEUC-JPバイト列に変換する
+// encodeEUCJP は Value で使う変換です。
+// x/text で変換できないときは、jisX0208Substitutes の7字（〜 U+301C など）をWHATWG側の値に寄せてから変換し直します。
+// 7字は x/text で必ず変換できない文字なので、変換できる文字列の結果は utf8ToEUCJP と同じです。
+// 寄せても変換できない文字が残れば、utf8ToEUCJP と同じエラーを返します。
+func encodeEUCJP(str string) ([]byte, error) {
+	eucData, err := utf8ToEUCJP(str)
+	if err == nil {
+		return eucData, nil
+	}
+	if !strings.ContainsFunc(str, isJISX0208Substitute) {
+		return nil, err
+	}
+	return utf8ToEUCJP(strings.Map(func(r rune) rune {
+		if s, ok := jisX0208Substitutes[r]; ok {
+			return s
+		}
+		return r
+	}, str))
+}
+
+func isJISX0208Substitute(r rune) bool {
+	_, ok := jisX0208Substitutes[r]
+	return ok
+}
+
+// utf8ToEUCJP はUTF-8文字列をEUC-JPバイト列に変換する（x/text の EUC-JP そのもので、対応表で寄せない）
 func utf8ToEUCJP(str string) ([]byte, error) {
 	encoder := japanese.EUCJP.NewEncoder()
 	eucData, _, err := transform.Bytes(encoder, []byte(str))
