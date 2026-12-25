@@ -7,11 +7,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// jisX0208Glyphs は、JIS X 0208 の対応表と x/text（WHATWG）の対応表とで Unicode の値が違う7字です。
+// jisGlyphs は、Value が x/text（WHATWG）の値に寄せて書く7字です。
+// 〜 − ‖ ¢ £ ¬ は、JIS X 0208 の対応表（JIS0208.TXT）とWHATWGの対応表とで、同じバイトの Unicode の値が違う字です。
+// ‾ は JIS X 0201 の OVERLINE（0x7E）で、全角の ￣ と同じバイトで書きます。
 // bytes は、この字を書くEUC-JPのバイトです（PHP 8.5.14 の mb_convert_encoding($s, 'EUC-JP', 'UTF-8') の結果と同じ）。
 // whatwg は、bytes を Scan したときの字です。
 // 行末のコメントは、bytes を PHP 8.5.14 の mb_convert_encoding($b, 'UTF-8', 'EUC-JP') で読んだときの字です。
-var jisX0208Glyphs = []struct {
+var jisGlyphs = []struct {
 	jis, whatwg rune
 	bytes       []byte
 }{
@@ -24,19 +26,19 @@ var jisX0208Glyphs = []struct {
 	{0x203E, 0xFFE3, []byte{0xA1, 0xB1}}, // ‾ → ￣（PHP: ￣ U+FFE3）
 }
 
-func TestJISX0208GlyphsMatchTable(t *testing.T) {
+func TestJISGlyphsMatchTable(t *testing.T) {
 	t.Parallel()
 
-	require.Len(t, jisX0208Substitutes, len(jisX0208Glyphs))
-	for _, g := range jisX0208Glyphs {
-		require.Equalf(t, g.whatwg, jisX0208Substitutes[g.jis], "U+%04X", g.jis)
+	require.Len(t, jisSubstitutes, len(jisGlyphs))
+	for _, g := range jisGlyphs {
+		require.Equalf(t, g.whatwg, jisSubstitutes[g.jis], "U+%04X", g.jis)
 	}
 }
 
-func TestEUCString_ValueJISX0208Glyphs(t *testing.T) {
+func TestEUCString_ValueJISGlyphs(t *testing.T) {
 	t.Parallel()
 
-	for _, g := range jisX0208Glyphs {
+	for _, g := range jisGlyphs {
 		t.Run(string(g.jis), func(t *testing.T) {
 			t.Parallel()
 
@@ -70,10 +72,10 @@ func TestEUCString_ValueJISX0208Glyphs(t *testing.T) {
 }
 
 // JIS側の値を書いて読み直すと、入力とは違うWHATWG側の値になる（Scan と ScanText のどちらでも）。
-func TestEUCString_RoundTripJISX0208GlyphsReadsWHATWG(t *testing.T) {
+func TestEUCString_RoundTripJISGlyphsReadsWHATWG(t *testing.T) {
 	t.Parallel()
 
-	for _, g := range jisX0208Glyphs {
+	for _, g := range jisGlyphs {
 		t.Run(string(g.jis), func(t *testing.T) {
 			t.Parallel()
 
@@ -147,7 +149,7 @@ func TestEUCString_ValueOtherRunesUnchanged(t *testing.T) {
 		if r >= 0xD800 && r <= 0xDFFF {
 			continue
 		}
-		if _, ok := jisX0208Substitutes[r]; ok {
+		if _, ok := jisSubstitutes[r]; ok {
 			continue
 		}
 		got, gotErr := encodeEUCJP(string(r))

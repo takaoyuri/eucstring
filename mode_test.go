@@ -77,7 +77,7 @@ func resetModeStateForTest() {
 	modeMu.Unlock()
 }
 
-func TestEUCStringUTF8ModeValueKeepsJISX0208Glyphs(t *testing.T) {
+func TestEUCStringUTF8ModeValueKeepsJISGlyphs(t *testing.T) {
 	resetModeStateForTest()
 	t.Cleanup(resetModeStateForTest)
 	require.NoError(t, SetMode(ModeUTF8))

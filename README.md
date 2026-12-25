@@ -5,12 +5,11 @@ Go package for handling EUC-JP database strings as UTF-8 strings.
 ## Installation
 
 ```sh
-go get github.com/takaoyuri/eucstring@v0.3
+go get github.com/takaoyuri/eucstring@latest
 ```
 
-v0.3 系は、読み取りに WHATWG の EUC-JP の対応表を使う系列です。
-v0.4 系は対応表の違う別の系列で、`go get github.com/takaoyuri/eucstring@latest` は v0.4 系を選びます。
-v0.3 系を使うときは、上のように版を明示してください。
+読み書きには WHATWG の EUC-JP の対応表（`golang.org/x/text/encoding/japanese`）を使います。
+v0.4 系は対応表の違う別の仕様でした。v0.5 系は v0.3 系の振る舞いに戻しています。
 
 ## Usage
 
@@ -31,11 +30,13 @@ type Book struct {
 
 ## Writing characters that differ between JIS and WHATWG
 
-次の7字は、JIS X 0208 の対応表と WHATWG の対応表とで Unicode の値が違います。
-`EUCString`の`Value`は、どちらの値でも同じ EUC-JP のバイトで書きます。
+`EUCString`の`Value`は、WHATWG の対応表では変換できない次の7字を、右側の WHATWG の値と同じ EUC-JP のバイトで書きます。
 DB から読むと、右側の WHATWG の値になります。
 
-| JIS の値 | WHATWG の値（読み取りの結果） | EUC-JP |
+- 〜 − ‖ ¢ £ ¬ の6字は、JIS X 0208 の対応表（Unicode の JIS0208.TXT）と WHATWG の対応表とで、同じバイトに対応する Unicode の値が違う字です。
+- ‾ OVERLINE は JIS X 0201 のラテン文字の`0x7E`にあたる字です。EUC-JP の`0x7E`は ASCII の`~`として扱うので、全角の ￣ と同じバイトで書きます。
+
+| 書ける字 | WHATWG の値（読み取りの結果） | EUC-JP |
 | --- | --- | --- |
 | 〜 U+301C WAVE DASH | ～ U+FF5E FULLWIDTH TILDE | `0xA1C1` |
 | − U+2212 MINUS SIGN | － U+FF0D FULLWIDTH HYPHEN-MINUS | `0xA1DD` |
@@ -74,7 +75,6 @@ form.Note = eucstring.EUCString(replaced)
    | U+00A0 NO-BREAK SPACE | 半角スペース U+0020 SPACE |
 
    この3字は元の字とは別の字になるため、`Value`では変換せずにエラーを返します。
-   PHP の`mb_convert_encoding`（`'EUC-JP'`）では、この3字は変換できずに`?`になります。
 
 2. それでもEUC-JPに変換できない文字と不正なUTF-8のバイトを`?`に置き換えます。
 

@@ -6,11 +6,14 @@ import (
 	"golang.org/x/text/encoding/japanese"
 )
 
-// jisX0208Substitutes は、JIS X 0208 の対応表（JIS0208.TXT）と x/text（WHATWG）の対応表とで
-// Unicode の値が違うEUC-JPの字について、JIS側の値からWHATWG側の値への対応を持ちます。
-// x/text はWHATWG側の値しか変換できないため、JIS側の値（〜 U+301C など）を同じバイト（0xA1C1 など）で書けるように寄せます。
-// Value と ReplaceUnsupported の両方で使います。
-var jisX0208Substitutes = map[rune]rune{
+// jisSubstitutes は、JIS系の変換で使われるがx/text（WHATWG）では変換できない7字を、
+// 同じEUC-JPの字にあたるWHATWG側の値へ寄せる対応表です。Value と ReplaceUnsupported の両方で使います。
+//
+// 〜 − ‖ ¢ £ ¬ の6字は、JIS X 0208 の対応表（JIS0208.TXT）とWHATWGの対応表とで、
+// 同じEUC-JPのバイト（〜 なら 0xA1C1）に対応する Unicode の値が違う字です。
+// ‾ OVERLINE は JIS X 0201 のラテン文字の 0x7E にあたる字で、EUC-JPの1バイト目の範囲はASCIIとして扱うため、
+// 全角の ￣ FULLWIDTH MACRON（0xA1B1）と同じバイトで書きます。
+var jisSubstitutes = map[rune]rune{
 	0x301C: 0xFF5E, // 〜 WAVE DASH → ～ FULLWIDTH TILDE（0xA1C1）
 	0x2212: 0xFF0D, // − MINUS SIGN → － FULLWIDTH HYPHEN-MINUS（0xA1DD）
 	0x2016: 0x2225, // ‖ DOUBLE VERTICAL LINE → ∥ PARALLEL TO（0xA1C2）
@@ -22,7 +25,6 @@ var jisX0208Substitutes = map[rune]rune{
 
 // extraSubstitutes は、EUC-JPに対応する字がないが、意味の近い字に寄せて書ける文字の対応表です。
 // 元の字とは別の字になるため、Value では寄せず、ReplaceUnsupported だけで使います。
-// PHP の mb_convert_encoding（'EUC-JP'）では、これらは変換できずに '?' になります。
 var extraSubstitutes = map[rune]rune{
 	0x2014: 0x2015, // — EM DASH → ― HORIZONTAL BAR
 	0x00A5: 0xFFE5, // ¥ YEN SIGN → ￥ FULLWIDTH YEN SIGN
@@ -31,7 +33,7 @@ var extraSubstitutes = map[rune]rune{
 
 // substitute は ReplaceUnsupported で使う対応表で r を引きます。
 func substitute(r rune) (rune, bool) {
-	if s, ok := jisX0208Substitutes[r]; ok {
+	if s, ok := jisSubstitutes[r]; ok {
 		return s, true
 	}
 	s, ok := extraSubstitutes[r]
