@@ -26,7 +26,7 @@ type Book struct {
 - `database/sql.Scanner`
 - `database/sql/driver.Valuer`
 - JSON marshal/unmarshal
-- EUC-JPに変換できない文字の置き換え（`ReplaceUnsupported`）
+- EUC-JPに変換できない文字の検出（`Unencodable`）と置き換え（`ReplaceUnsupported`）
 
 ## Writing characters that differ between JIS and WHATWG
 
@@ -49,6 +49,23 @@ DB から読むと、右側の WHATWG の値になります。
 保存する値と検索の鍵のどちらにも`EUCString`を使えば、`a〜b`と`a～b`は同じバイトになり、同じ行に一致します。
 `Value`は Go の文字列を書き換えないので、保存した値と読み直した値を Go の中で比べるときは、
 比べる前に`ReplaceUnsupported`で WHATWG の値にそろえてください。
+
+## Finding unencodable characters
+
+`Unencodable`は、文字列のうち`Value`（EUC-JPモード）で書けない文字を返します。
+フォームで「この字は使えません」と知らせるときなどに使います。
+
+```go
+if chars := eucstring.Unencodable(form.Name); len(chars) > 0 {
+	return fmt.Errorf("名前に使えない文字があります: %s", string(chars))
+}
+```
+
+- 書けない文字を、出現順に返します。同じ文字は最初の1回だけ返します（重複を除きます）。
+- すべて書けるときは`nil`を返します。上の7字は`Value`で書けるので含めません。
+- 不正なUTF-8のバイトは U+FFFD（`utf8.RuneError`）として含めます。区別するときは`utf8.ValidString`を使ってください。
+- EUC-JPモードでは、`Unencodable`が`nil`を返すことと、`Value`が成功することは一致します。
+- `SetMode`の設定に関係なく、EUC-JPを基準に判定します。
 
 ## Replacing unsupported characters
 
