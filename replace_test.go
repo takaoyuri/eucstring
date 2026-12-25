@@ -19,8 +19,8 @@ func TestReplaceUnsupported(t *testing.T) {
 	}{
 		{
 			name:  "置換なし",
-			input: "受付テスト①髙橋 ～－―∥￠￡￢￥￣ abc\t\n",
-			want:  "受付テスト①髙橋 ～－―∥￠￡￢￥￣ abc\t\n",
+			input: "受付テスト 〜－―∥￠￡￢￥￣‾ ～−‖¢£¬ abc\t\n",
+			want:  "受付テスト 〜－―∥￠￡￢￥￣‾ ～−‖¢£¬ abc\t\n",
 		},
 		{
 			name:  "空文字列",
@@ -28,14 +28,14 @@ func TestReplaceUnsupported(t *testing.T) {
 			want:  "",
 		},
 		{
-			name:  "WAVE DASH",
+			name:  "WAVE DASHは置き換えずに変換できる",
 			input: "10時〜12時",
-			want:  "10時～12時",
+			want:  "10時〜12時",
 		},
 		{
 			name:  "対応表の全文字",
-			input: "\u301C\u2212\u2014\u2016\u00A2\u00A3\u00AC\u00A5\u203E\u00A0",
-			want:  "\uFF5E\uFF0D\u2015\u2225\uFFE0\uFFE1\uFFE2\uFFE5\uFFE3\u0020",
+			input: "\u2014\u00A5\u00A0\uFFE4\u301D\u301F\uFF02\uFF07",
+			want:  "\u2015\uFFE5\u0020\u00A6\u201C\u201D\u0022\u0027",
 		},
 		{
 			name:  "NO-BREAK SPACE",
@@ -49,6 +49,12 @@ func TestReplaceUnsupported(t *testing.T) {
 			wantUnsupported: []rune{'😀', '🙏'},
 		},
 		{
+			name:            "NEC特殊文字とIBM拡張文字",
+			input:           "①髙橋㈱",
+			want:            "??橋?",
+			wantUnsupported: []rune{'①', '髙', '㈱'},
+		},
+		{
 			name:            "同じ文字は重複せずに返す",
 			input:           "😀a😀",
 			want:            "?a?",
@@ -56,8 +62,8 @@ func TestReplaceUnsupported(t *testing.T) {
 		},
 		{
 			name:            "対応表の変換と?置換の混在",
-			input:           "\u301C😀\u2212\u00A0",
-			want:            "\uFF5E?\uFF0D ",
+			input:           "\u00A5😀\u2014\u00A0",
+			want:            "\uFFE5?\u2015 ",
 			wantUnsupported: []rune{'😀'},
 		},
 		{
@@ -104,10 +110,10 @@ func TestReplaceUnsupported_ManyDistinctRunes(t *testing.T) {
 func TestReplaceUnsupported_ValueSucceeds(t *testing.T) {
 	t.Parallel()
 
-	_, err := EUCString("〜😀").Value()
-	require.Error(t, err, "Valueの既存動作は変換できない文字でエラーになる")
+	_, err := EUCString("¥😀").Value()
+	require.Error(t, err, "Valueは変換できない文字があるとエラーになる")
 
-	got, _ := ReplaceUnsupported("〜😀")
+	got, _ := ReplaceUnsupported("¥😀")
 	_, err = EUCString(got).Value()
 	require.NoError(t, err)
 }
@@ -125,7 +131,7 @@ func TestEUCJPSubstitutes(t *testing.T) {
 }
 
 func FuzzReplaceUnsupported(f *testing.F) {
-	for _, seed := range []string{"", "テスト", "\u301C😀", "a\xffb", "\u00A0\u2014"} {
+	for _, seed := range []string{"", "テスト", "\u00A5😀", "a\xffb", "\u00A0\u2014", "①\uFFE4"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, s string) {

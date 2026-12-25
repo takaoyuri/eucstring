@@ -25,9 +25,42 @@ type Book struct {
 - JSON marshal/unmarshal
 - EUC-JPに変換できない文字の置き換え（`ReplaceUnsupported`）
 
+## EUC-JPの変換
+
+EUC-JPとUTF-8の変換は、PHP 8.5のmbstringで`'EUC-JP'`を指定したときと同じ結果になります。
+正しいバイト列も不正なバイト列も、PHP 8.5.14の`mb_convert_encoding`（既定の設定）と全件で同じ結果になることをテストで確かめています。
+
+- 読み込み（EUC-JP→UTF-8）
+  - JIS X 0208（2バイト）、半角カナ（`0x8E`）、JIS X 0212（`0x8F`の3バイト）を読みます。
+  - `0xA1C1`は〜 U+301C WAVE DASH、`0xA1C2`は‖ U+2016、`0xA1DD`は− U+2212、`0xA1F1` `0xA1F2` `0xA2CC`は¢ £ ¬ になります。
+  - NEC特殊文字（13区）とNEC選定IBM拡張文字（89〜92区）は読めません。
+  - 読めないバイト列はエラーにせず、`?`に置き換えます。PHPと同じく、先頭バイトに続くバイトは、ASCIIでも一緒に`?`になります（例: `0xA4 0x41`は`?`）。
+- 書き込み（UTF-8→EUC-JP）
+  - 〜 U+301C と ～ U+FF5E はどちらも`0xA1C1`になります。‖と∥、−と－、¢と￠、£と￡、¬と￢も同じです。
+  - ‾ U+203E OVERLINEは`0xA1B1`（読むと￣ U+FFE3）になります。
+  - JIS X 0212の文字（À、丂など）は`0x8F`の3バイトで書きます。
+  - NEC特殊文字とIBM拡張文字（① Ⅰ ㈱ 髙 﨑など）、¥ U+00A5、— U+2014、NO-BREAK SPACE、絵文字は書けません。`Value`は`ErrUnencodable`を返します。
+
+対応表はUnicode, Inc.のJIS0208.TXTとJIS0212.TXTから`go generate`で生成しています（`internal/eucjp`）。
+
+### golang.org/x/text/encoding/japanese からの変更点（破壊的変更）
+
+以前の版は`golang.org/x/text/encoding/japanese`の`EUCJP`（WHATWG Encoding Standardの対応表）で変換していました。次の点で結果が変わります。
+
+| 項目 | 以前 | 現在（PHP 8.5の`'EUC-JP'`） |
+| --- | --- | --- |
+| `0xA1C1` `0xA1C2` `0xA1DD` `0xA1F1` `0xA1F2` `0xA2CC`の読み込み | ～ ∥ － ￠ ￡ ￢（全角） | 〜 ‖ − ¢ £ ¬ |
+| 13区・89〜92区の読み込み | ① 髙などとして読む | 読めない（`?`） |
+| `0x8FA2B7`の読み込み | ～ U+FF5E | ~ U+007E |
+| 不正なバイト列の読み込み | U+FFFD（先頭バイトだけを置き換える） | `?`（続くバイトも一緒に置き換える） |
+| 〜 ‖ − ¢ £ ¬ ‾ の書き込み | `ErrUnencodable` | 書ける |
+| ① Ⅰ ㈱ 髙 﨑などの書き込み（167文字） | 13区・89〜92区に書く | `ErrUnencodable` |
+| JIS X 0212にもある漢字（279文字）と№の書き込み | 89〜92区、13区に書く | `0x8F`の3バイトで書く |
+| `ErrUnencodable`のエラーメッセージ | `encoding: rune not supported by encoding.` | `U+2460 cannot be encoded in EUC-JP`（文字を含む） |
+
 ## Replacing unsupported characters
 
-`EUCString`の`Value`は、EUC-JPに変換できない文字（〜 U+301C、絵文字など）があるとエラーを返します。
+`EUCString`の`Value`は、EUC-JPに変換できない文字（①、髙、¥ U+00A5、絵文字など）があるとエラーを返します。
 自由入力欄など、置き換えて保存してよい値は、DBへ書き込む前に`ReplaceUnsupported`で置き換えてください。
 
 ```go
@@ -40,22 +73,22 @@ form.Note = eucstring.EUCString(replaced)
 
 `ReplaceUnsupported`は次の順で置き換えます。
 
-1. EUC-JPに変換できない文字のうち、対応する文字があるものを変換します。
+1. EUC-JPに変換できない文字のうち、1文字で意味の同じ文字があるものを変換します。
 
    | 変換前 | 変換後 |
    | --- | --- |
-   | 〜 U+301C WAVE DASH | ～ U+FF5E FULLWIDTH TILDE |
-   | − U+2212 MINUS SIGN | － U+FF0D FULLWIDTH HYPHEN-MINUS |
    | — U+2014 EM DASH | ― U+2015 HORIZONTAL BAR |
-   | ‖ U+2016 DOUBLE VERTICAL LINE | ∥ U+2225 PARALLEL TO |
-   | ¢ U+00A2 CENT SIGN | ￠ U+FFE0 FULLWIDTH CENT SIGN |
-   | £ U+00A3 POUND SIGN | ￡ U+FFE1 FULLWIDTH POUND SIGN |
-   | ¬ U+00AC NOT SIGN | ￢ U+FFE2 FULLWIDTH NOT SIGN |
    | ¥ U+00A5 YEN SIGN | ￥ U+FFE5 FULLWIDTH YEN SIGN |
-   | ‾ U+203E OVERLINE | ￣ U+FFE3 FULLWIDTH MACRON |
    | U+00A0 NO-BREAK SPACE | 半角スペース U+0020 SPACE |
+   | ￤ U+FFE4 FULLWIDTH BROKEN BAR | ¦ U+00A6 BROKEN BAR |
+   | 〝 U+301D REVERSED DOUBLE PRIME QUOTATION MARK | “ U+201C LEFT DOUBLE QUOTATION MARK |
+   | 〟 U+301F LOW DOUBLE PRIME QUOTATION MARK | ” U+201D RIGHT DOUBLE QUOTATION MARK |
+   | ＂ U+FF02 FULLWIDTH QUOTATION MARK | " U+0022 QUOTATION MARK |
+   | ＇ U+FF07 FULLWIDTH APOSTROPHE | ' U+0027 APOSTROPHE |
 
-2. それでもEUC-JPに変換できない文字と不正なUTF-8のバイトを`?`に置き換えます。
+   〜 U+301C、− U+2212、‾ U+203E などはそのままEUC-JPに変換できるので、置き換えません。
+
+2. それでもEUC-JPに変換できない文字（①、髙、絵文字など）と不正なUTF-8のバイトを`?`に置き換えます。
 
 2つ目の戻り値は`?`に置き換えた文字です（出現順、重複なし）。置き換えがなければ`nil`です。
 対応表による変換だけが起きたかどうかは、戻り値の文字列と元の文字列を比較して判定します。
@@ -112,3 +145,5 @@ SHOW client_encoding;
 ## License
 
 MIT
+
+`internal/eucjp/tables.go`はUnicode, Inc.のデータファイル（JIS0208.TXT、JIS0212.TXT）から生成しており、Unicode License V3に従います（`internal/eucjp/LICENSE-UNICODE`）。
