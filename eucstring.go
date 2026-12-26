@@ -68,8 +68,8 @@ func (e *EUCString) ScanText(v pgtype.Text) error {
 
 // Value はdatabase/sql/driverのValuerインターフェースを実装
 //
-// EUC-JPモードでは、〜 U+301C、− U+2212、‖ U+2016、¢ U+00A2、£ U+00A3、¬ U+00AC、‾ U+203E の7字を、
-// 同じEUC-JPの字（～ U+FF5E、－ U+FF0D、∥ U+2225、￠ U+FFE0、￡ U+FFE1、￢ U+FFE2、￣ U+FFE3）と同じバイトで書きます。
+// EUC-JPモードでは、〜 U+301C、− U+2212、‖ U+2016、¢ U+00A2、£ U+00A3、¬ U+00AC、‾ U+203E、¥ U+00A5、— U+2014 の9字を、
+// 同じEUC-JPの字（～ U+FF5E、－ U+FF0D、∥ U+2225、￠ U+FFE0、￡ U+FFE1、￢ U+FFE2、￣ U+FFE3、￥ U+FFE5、― U+2015）と同じバイトで書きます。
 // それ以外にEUC-JPに変換できない文字があると、ErrUnencodable と、最初の文字と位置を表す *UnencodableError を包んだエラーを返します。
 func (e EUCString) Value() (driver.Value, error) {
 	// EUC-JPモードでも先に判定する（エンコーダは不正なUTF-8も「変換できない文字」として返すため）
@@ -139,8 +139,8 @@ func eucJPToUTF8(data []byte) (string, error) {
 }
 
 // encodeEUCJP は Value で使う変換です。
-// x/text で変換できないときは、jisSubstitutes の7字（〜 U+301C など）をWHATWG側の値に寄せてから変換し直します。
-// 7字は x/text で必ず変換できない文字なので、変換できる文字列の結果は utf8ToEUCJP と同じです。
+// x/text で変換できないときは、jisSubstitutes の9字（〜 U+301C など）をWHATWG側の値に寄せてから変換し直します。
+// 9字は x/text で必ず変換できない文字なので、変換できる文字列の結果は utf8ToEUCJP と同じです。
 // 寄せても変換できない文字が残れば、utf8ToEUCJP と同じエラーを返します。
 func encodeEUCJP(str string) ([]byte, error) {
 	eucData, err := utf8ToEUCJP(str)

@@ -7,9 +7,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// jisGlyphs は、Value が x/text（WHATWG）の値に寄せて書く7字です。
+// jisGlyphs は、Value が x/text（WHATWG）の値に寄せて書く9字です。
 // 〜 − ‖ ¢ £ ¬ は、JIS X 0208 の対応表（JIS0208.TXT）とWHATWGの対応表とで、同じバイトの Unicode の値が違う字です。
-// ‾ は JIS X 0201 の OVERLINE（0x7E）で、全角の ￣ と同じバイトで書きます。
+// ‾ と ¥ は JIS X 0201 の OVERLINE（0x7E）と YEN SIGN（0x5C）で、全角の ￣ と ￥ と同じバイトで書きます。
+// — は、JIS0208.TXT とWHATWGの対応表がどちらも ― U+2015 に対応させている 0xA1BD で書きます。
 // bytes は、whatwg の字を WHATWG の対応表で書いたEUC-JPのバイトで、jis の字もこのバイトで書きます。
 // whatwg は、bytes を Scan したときの字です。
 var jisGlyphs = []struct {
@@ -23,6 +24,8 @@ var jisGlyphs = []struct {
 	{0x00A3, 0xFFE1, []byte{0xA1, 0xF2}}, // £ → ￡
 	{0x00AC, 0xFFE2, []byte{0xA2, 0xCC}}, // ¬ → ￢
 	{0x203E, 0xFFE3, []byte{0xA1, 0xB1}}, // ‾ → ￣
+	{0x00A5, 0xFFE5, []byte{0xA1, 0xEF}}, // ¥ → ￥
+	{0x2014, 0x2015, []byte{0xA1, 0xBD}}, // — → ―
 }
 
 func TestJISGlyphsMatchTable(t *testing.T) {
@@ -128,20 +131,20 @@ func TestEUCString_ValueWaveDash(t *testing.T) {
 func TestEUCString_ValueStillUnencodable(t *testing.T) {
 	t.Parallel()
 
-	// 7字以外の変換できない文字は、ReplaceUnsupported の対応表にあってもエラーになる
-	// 7字は寄せて書けるので、エラーの字と位置は7字の後ろの字を指す
+	// 9字以外の変換できない文字は、ReplaceUnsupported の対応表にあってもエラーになる
+	// 9字は寄せて書けるので、エラーの字と位置は9字の後ろの字を指す
 	tests := []struct {
 		input  string
 		rune   rune
 		offset int
 	}{
 		{"😀", '😀', 0},
-		{"\u2014", 0x2014, 0},
-		{"\u00A5", 0x00A5, 0},
 		{"\u00A0", 0x00A0, 0},
 		{"〜😀", '😀', 3},
-		{"−\u2014", 0x2014, 3},
-		{"¢\u00A5", 0x00A5, 2},
+		{"−\u00A0", 0x00A0, 3},
+		{"¢\u00A0", 0x00A0, 2},
+		{"¥😀", '😀', 2},
+		{"—\u00A0", 0x00A0, 3},
 	}
 	for _, tt := range tests {
 		_, err := EUCString(tt.input).Value()
@@ -152,7 +155,7 @@ func TestEUCString_ValueStillUnencodable(t *testing.T) {
 	}
 }
 
-// 7字以外の全スカラーで、Value の結果が x/text の EUC-JP（utf8ToEUCJP）と同じであること。
+// 9字以外の全スカラーで、Value の結果が x/text の EUC-JP（utf8ToEUCJP）と同じであること。
 func TestEUCString_ValueOtherRunesUnchanged(t *testing.T) {
 	if testing.Short() {
 		t.Skip("全スカラーを回す")

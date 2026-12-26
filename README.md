@@ -29,11 +29,12 @@ type Book struct {
 
 ## Writing characters that differ between JIS and WHATWG
 
-`EUCString`の`Value`は、WHATWG の対応表では変換できない次の7字を、右側の WHATWG の値と同じ EUC-JP のバイトで書きます。
+`EUCString`の`Value`は、WHATWG の対応表では変換できない次の9字を、右側の WHATWG の値と同じ EUC-JP のバイトで書きます。
 DB から読むと、右側の WHATWG の値になります。
 
 - 〜 − ‖ ¢ £ ¬ の6字は、JIS X 0208 の対応表（Unicode の JIS0208.TXT）と WHATWG の対応表とで、同じバイトに対応する Unicode の値が違う字です。
-- ‾ OVERLINE は JIS X 0201 のラテン文字の`0x7E`にあたる字です。EUC-JP の`0x7E`は ASCII の`~`として扱うので、全角の ￣ と同じバイトで書きます。
+- ‾ OVERLINE と ¥ YEN SIGN は JIS X 0201 のラテン文字の`0x7E`と`0x5C`にあたる字です。EUC-JP の`0x7E`と`0x5C`は ASCII の`~`と`\`として扱うので、全角の ￣ と ￥ と同じバイトで書きます。
+- — EM DASH は、Unicode の JIS0208.TXT と WHATWG の対応表がどちらも`0xA1BD`（ダッシュ）を ― U+2015 に対応させているので、そのバイトで書きます。
 
 | 書ける字 | WHATWG の値（読み取りの結果） | EUC-JP |
 | --- | --- | --- |
@@ -44,6 +45,8 @@ DB から読むと、右側の WHATWG の値になります。
 | £ U+00A3 POUND SIGN | ￡ U+FFE1 FULLWIDTH POUND SIGN | `0xA1F2` |
 | ¬ U+00AC NOT SIGN | ￢ U+FFE2 FULLWIDTH NOT SIGN | `0xA2CC` |
 | ‾ U+203E OVERLINE | ￣ U+FFE3 FULLWIDTH MACRON | `0xA1B1` |
+| ¥ U+00A5 YEN SIGN | ￥ U+FFE5 FULLWIDTH YEN SIGN | `0xA1EF` |
+| — U+2014 EM DASH | ― U+2015 HORIZONTAL BAR | `0xA1BD` |
 
 保存する値と検索の鍵のどちらにも`EUCString`を使えば、`a〜b`と`a～b`は同じバイトになり、同じ行に一致します。
 `Value`は Go の文字列を書き換えないので、保存した値と読み直した値を Go の中で比べるときは、
@@ -61,14 +64,14 @@ if chars := eucstring.Unencodable(form.Name); len(chars) > 0 {
 ```
 
 - 書けない文字を、出現順に返します。同じ文字は最初の1回だけ返します（重複を除きます）。
-- すべて書けるときは`nil`を返します。上の7字は`Value`で書けるので含めません。
+- すべて書けるときは`nil`を返します。上の9字は`Value`で書けるので含めません。
 - 不正なUTF-8のバイトは U+FFFD（`utf8.RuneError`）として含めます。区別するときは`utf8.ValidString`を使ってください。
 - EUC-JPモードでは、`Unencodable`が`nil`を返すことと、`Value`が成功することは一致します。
 - `SetMode`の設定に関係なく、EUC-JPを基準に判定します。
 
 ## Replacing unsupported characters
 
-`EUCString`の`Value`は、上の7字を除き、EUC-JPに変換できない文字（絵文字など）があるとエラーを返します。
+`EUCString`の`Value`は、上の9字を除き、EUC-JPに変換できない文字（絵文字など）があるとエラーを返します。
 自由入力欄など、置き換えて保存してよい値は、DBへ書き込む前に`ReplaceUnsupported`で置き換えてください。
 
 ```go
@@ -82,15 +85,13 @@ form.Note = eucstring.EUCString(replaced)
 `ReplaceUnsupported`は次の順で置き換えます。
 
 1. EUC-JPに変換できない文字のうち、対応する文字があるものを変換します。
-   上の7字（〜 U+301C → ～ U+FF5E など）に加えて、次の3字を変換します。
+   上の9字（〜 U+301C → ～ U+FF5E など）に加えて、次の1字を変換します。
 
    | 変換前 | 変換後 |
    | --- | --- |
-   | — U+2014 EM DASH | ― U+2015 HORIZONTAL BAR |
-   | ¥ U+00A5 YEN SIGN | ￥ U+FFE5 FULLWIDTH YEN SIGN |
    | U+00A0 NO-BREAK SPACE | 半角スペース U+0020 SPACE |
 
-   この3字は元の字とは別の字になるため、`Value`では変換せずにエラーを返します。
+   NO-BREAK SPACE は元の字とは別の字になるため、`Value`では変換せずにエラーを返します。
 
 2. それでもEUC-JPに変換できない文字と不正なUTF-8のバイトを`?`に置き換えます。
 
@@ -104,7 +105,7 @@ form.Note = eucstring.EUCString(replaced)
 
 | エラー | 返す場面 |
 | --- | --- |
-| `ErrUnencodable` | `Value`（EUC-JPモード）: EUC-JPに変換できない文字がある（上の7字は変換できる） |
+| `ErrUnencodable` | `Value`（EUC-JPモード）: EUC-JPに変換できない文字がある（上の9字は変換できる） |
 | `ErrInvalidUTF8` | `Value`: 値が不正なUTF-8 / `Scan`・`ScanText`（UTF-8モード）: DBの値が不正なUTF-8 |
 
 `Scan`に未対応の型を渡したときのエラーは、どちらにも当たりません（呼び出し側の不具合のため）。
@@ -190,7 +191,7 @@ nix develop -c scripts/integration-test.sh -race -v
 ```
 
 テストは、client_encoding を EUC_JP にして、text と bytea の列それぞれで、pgx のネイティブの接続と`database/sql`の両方を確かめます。
-確かめる内容は、7字と WHATWG の側の字の保存バイト・読み取り・`WHERE`での一致、書けない字の`UnencodableError`、普通の日本語の往復です。
+確かめる内容は、9字と WHATWG の側の字の保存バイト・読み取り・`WHERE`での一致、書けない字の`UnencodableError`、普通の日本語の往復です。
 
 用意済みのサーバーで実行するときは、エンコーディングが EUC_JP のデータベースへの接続文字列を`EUCSTRING_PG_DSN`に入れます。
 テストは接続ごとの一時テーブルだけを使います。`EUCSTRING_PG_DSN`がないときは、テストを飛ばします。

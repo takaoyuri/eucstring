@@ -29,7 +29,7 @@ func TestEUCString_ValueUnencodableError(t *testing.T) {
 		{"末尾", "abc😀", '😀', 3},
 		{"最初の字だけを返す", "a😀b🙏", '😀', 1},
 		{"U+FFFD は書けない字", "a\uFFFDb", 0xFFFD, 1},
-		{"7字はバイト数の違う字に寄せても元の位置で数える", "¢£¬😀", '😀', 6},
+		{"9字はバイト数の違う字に寄せても元の位置で数える", "¢£¬¥—😀", '😀', 11},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
