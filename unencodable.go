@@ -31,7 +31,7 @@ func newRuneEncoder() runeEncoder {
 	return runeEncoder{enc: japanese.EUCJP.NewEncoder()}
 }
 
-// encodable は r を Value で書けるかを返します。jisSubstitutes の7字は寄せて書けるので true です。
+// encodable は r を Value で書けるかを返します。jisSubstitutes の9字は寄せて書けるので true です。
 func (e runeEncoder) encodable(r rune) bool {
 	if _, ok := jisSubstitutes[r]; ok {
 		return true
@@ -53,7 +53,7 @@ func firstUnencodable(s string) *UnencodableError {
 }
 
 // Unencodable は、s のうち Value（EUC-JPモード）でEUC-JPに変換できない文字を、重複を除いて出現順に返します。
-// すべて変換できるときは nil を返します。〜 U+301C などの7字は Value で書けるので含めません。
+// すべて変換できるときは nil を返します。〜 U+301C などの9字は Value で書けるので含めません。
 //
 // 不正なUTF-8のバイトは utf8.RuneError（U+FFFD）として含めます。正しく符号化された U+FFFD も変換できない文字です。
 // このため、EUC-JPモードでは「Unencodable が nil」と「Value が成功する」は一致します。

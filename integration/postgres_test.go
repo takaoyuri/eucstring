@@ -204,7 +204,7 @@ func search(t *testing.T, d db, col string, key eucstring.EUCString) []string {
 	return got
 }
 
-// glyphs は、Value が WHATWG の側の字と同じバイトで書く7字。
+// glyphs は、Value が WHATWG の側の字と同じバイトで書く9字。
 var glyphs = []struct {
 	jis, whatwg rune
 	hex         string
@@ -216,11 +216,13 @@ var glyphs = []struct {
 	{0x00A3, 0xFFE1, "a1f2"}, // £ → ￡
 	{0x00AC, 0xFFE2, "a2cc"}, // ¬ → ￢
 	{0x203E, 0xFFE3, "a1b1"}, // ‾ → ￣
+	{0x00A5, 0xFFE5, "a1ef"}, // ¥ → ￥
+	{0x2014, 0x2015, "a1bd"}, // — → ―
 }
 
 func label(r rune) string { return fmt.Sprintf("U+%04X", r) }
 
-// 7字は JIS の側の字も WHATWG の側の字も同じバイトで保存され、読むと WHATWG の側の字になり、
+// 9字は JIS の側の字も WHATWG の側の字も同じバイトで保存され、読むと WHATWG の側の字になり、
 // どちらの字で検索しても両方の行に一致する。
 func TestPostgres_JISGlyphs(t *testing.T) {
 	drivers(t, func(t *testing.T, d db) {

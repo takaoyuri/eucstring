@@ -19,11 +19,11 @@ func TestUnencodable(t *testing.T) {
 	}{
 		{"空文字列", "", nil},
 		{"すべて書ける", "受付テスト①髙橋 ～－ abc", nil},
-		{"7字は含めない", "〜−‖¢£¬‾", nil},
+		{"9字は含めない", "〜−‖¢£¬‾¥—", nil},
 		{"絵文字", "よろしく😀お願いします🙏", []rune{'😀', '🙏'}},
 		{"重複は最初の1回だけ", "😀a😀b🙏😀", []rune{'😀', '🙏'}},
-		{"ReplaceUnsupported だけが寄せる3字は含める", "\u2014\u00A5\u00A0", []rune{0x2014, 0x00A5, 0x00A0}},
-		{"7字と書けない字の混在", "10時〜12時😀−", []rune{'😀'}},
+		{"ReplaceUnsupported だけが寄せる NO-BREAK SPACE は含める", "\u2014\u00A5\u00A0", []rune{0x00A0}},
+		{"9字と書けない字の混在", "10時〜12時😀−¥100—", []rune{'😀'}},
 		{"不正なUTF-8は U+FFFD", "a\xffb", []rune{utf8.RuneError}},
 		{"不正なUTF-8と U+FFFD は同じ扱い", "\xff\uFFFD", []rune{utf8.RuneError}},
 	}
@@ -58,7 +58,7 @@ func requireUnencodableMatchesValue(t *testing.T, s string) {
 	require.Truef(t, strings.HasPrefix(s[ue.Offset:], string(ue.Rune)), "%q: offset %d", s, ue.Offset)
 }
 
-// 全スカラーで、Unencodable と Value の判定が一致すること。7字は Unencodable に含まれないこと。
+// 全スカラーで、Unencodable と Value の判定が一致すること。9字は Unencodable に含まれないこと。
 func TestUnencodable_AllScalarsMatchValue(t *testing.T) {
 	if testing.Short() {
 		t.Skip("全スカラーを回す")

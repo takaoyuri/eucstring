@@ -130,6 +130,36 @@ func TestSubstituteTables(t *testing.T) {
 	}
 }
 
+// ReplaceUnsupported が使う置き換えの組は、Value が寄せる9字と NO-BREAK SPACE の10組であること。
+func TestReplaceUnsupported_Pairs(t *testing.T) {
+	t.Parallel()
+
+	want := map[rune]rune{
+		0x301C: 0xFF5E,
+		0x2212: 0xFF0D,
+		0x2016: 0x2225,
+		0x00A2: 0xFFE0,
+		0x00A3: 0xFFE1,
+		0x00AC: 0xFFE2,
+		0x203E: 0xFFE3,
+		0x00A5: 0xFFE5,
+		0x2014: 0x2015,
+		0x00A0: 0x0020,
+	}
+	got := map[rune]rune{}
+	for _, table := range []map[rune]rune{jisSubstitutes, extraSubstitutes} {
+		for from, to := range table {
+			got[from] = to
+		}
+	}
+	require.Equal(t, want, got)
+	for from, to := range want {
+		replaced, unsupported := ReplaceUnsupported(string(from))
+		require.Nilf(t, unsupported, "U+%04X", from)
+		require.Equalf(t, string(to), replaced, "U+%04X", from)
+	}
+}
+
 func FuzzReplaceUnsupported(f *testing.F) {
 	for _, seed := range []string{"", "テスト", "\u301C😀", "a\xffb", "\u00A0\u2014"} {
 		f.Add(seed)
